@@ -47,7 +47,7 @@ const sectionFrames = springFrames(
 }));
 const reducedMotion = () =>
 	document.visibilityState !== "visible" ||
-	window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 
 const MotionInteractionContext = createContext<Accessor<boolean>>(() => true);
 export const useMotionInteraction = () => useContext(MotionInteractionContext);
@@ -520,7 +520,7 @@ export function MotionSwitch<T>(props: {
 		),
 	);
 	onMount(() => {
-		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+		const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 		const settle = () => {
 			revision++;
 			cancel();
@@ -528,10 +528,10 @@ export function MotionSwitch<T>(props: {
 			root.inert = false;
 			setInteractive(true);
 		};
-		reduced.addEventListener("change", settle);
+		reduced?.addEventListener("change", settle);
 		document.addEventListener("visibilitychange", settle);
 		onCleanup(() => {
-			reduced.removeEventListener("change", settle);
+			reduced?.removeEventListener("change", settle);
 			document.removeEventListener("visibilitychange", settle);
 		});
 	});

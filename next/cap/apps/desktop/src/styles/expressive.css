@@ -1865,6 +1865,12 @@
 	min-width: 0;
 	transform-origin: top center;
 }
+.jk-motion-content.jk-motion-fill {
+	flex: 1 1 0%;
+	min-height: 0;
+	overflow: hidden;
+	gap: 0;
+}
 :root [data-motion-section] {
 	transform-origin: top center;
 }

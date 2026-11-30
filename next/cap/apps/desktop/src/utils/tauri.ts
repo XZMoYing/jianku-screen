@@ -606,6 +606,18 @@ async transcribeAudio(videoPath: string, modelPath: string, language: string, en
 async transcribeAudioCloud(videoPath: string, request: CloudAsrRequest) : Promise<CaptionData> {
     return await TAURI_INVOKE("transcribe_audio_cloud", { videoPath, request });
 },
+async getAiEditEnvironment() : Promise<AiEditEnvironment> {
+    return await TAURI_INVOKE("get_ai_edit_environment");
+},
+async loadProjectConfigFromDisk(projectPath: string) : Promise<ProjectConfiguration> {
+    return await TAURI_INVOKE("load_project_config_from_disk", { projectPath });
+},
+async runAiEditWithApi(projectPath: string, instruction: string, request: AiEditApiRequest) : Promise<AiEditExecutionResult> {
+    return await TAURI_INVOKE("run_ai_edit_with_api", { projectPath, instruction, request });
+},
+async runAiEditWithCliAgent(projectPath: string, instruction: string, agent: AiCliAgentKind) : Promise<AiEditExecutionResult> {
+    return await TAURI_INVOKE("run_ai_edit_with_cli_agent", { projectPath, instruction, agent });
+},
 async saveCaptions(videoId: string, captions: CaptionData) : Promise<null> {
     return await TAURI_INVOKE("save_captions", { videoId, captions });
 },
@@ -786,6 +798,12 @@ videoImportProgress: "video-import-progress"
 /** user-defined types **/
 
 export type Action = { type: "copyToClipboard"; source?: ClipboardSource } | { type: "saveToLocation"; dir: string; filenameTemplate?: string | null } | { type: "export"; profile: ExportProfile; destination?: ExportDestination } | { type: "upload"; organizationId?: string | null; copyLink?: boolean; openInBrowser?: boolean } | { type: "revealInFileManager" } | { type: "openFile" } | { type: "runCommand"; program: string; args?: string[]; cwd?: string | null; env?: { [key in string]: string }; useShell?: boolean } | { type: "webhook"; url: string; method?: string; headers?: { [key in string]: string }; bodyTemplate?: string | null } | { type: "recognizeTextToClipboard" } | { type: "notify"; titleTemplate?: string; bodyTemplate?: string } | { type: "openEditor" } | { type: "skipEditor" } | { type: "applyPreset"; name: string } | { type: "deleteLocalFiles" }
+export type AiCliAgentKind = "codex" | "claude"
+export type AiEditApiRequest = { endpoint: string; apiKey: string; model: string; bookmarks?: AiEditBookmarkHint[] }
+export type AiEditBookmarkHint = { label: string; time: number }
+export type AiEditEnvironment = { cliInstalled: boolean; cliOnPath: boolean; cliShimPath: string; cliTargetPath: string; codexPath: string | null; claudePath: string | null }
+export type AiEditExecutionResult = { summary: string; appliedActions: string[]; updatedConfig: ProjectConfiguration; changed: boolean }
+export type AiEditSettings = { mode?: string; apiEndpoint?: string; apiKey?: string; apiModel?: string; cliAgent?: AiCliAgentKind }
 export type AnimatedGradientCatalog = { defaultConfig: AnimatedGradientConfig; templates: AnimatedGradientPreset[]; controls: AnimatedGradientControl[] }
 export type AnimatedGradientConfig = { colorStops: AnimatedGradientStop[]; direction: number; flowScale: number; flowStrength: number; curvature: number; detail: number; relief: number; light: number; shade: number; ripples: number; grainAmount: number; grainSize: number; exposure: number; contrast: number; vibrance: number; motionSpeed: number; seed: number }
 export type AnimatedGradientControl = { key: AnimatedGradientParameter; label: string; group: string; min: number; max: number; step: number }
@@ -1236,7 +1254,7 @@ cameraBlurDisabledByCrash?: string | null; updateChannel?: UpdateChannel;
  * while enabled, startup hands off to it and exits, and the native app's
  * own Experimental page hands back. See `gpui_app.rs`.
  */
-enableGpuiApp?: boolean; cloudAsr?: CloudAsrSettings }
+enableGpuiApp?: boolean; cloudAsr?: CloudAsrSettings; aiEdit?: AiEditSettings }
 export type GifExportSettings = { fps: number; resolution_base: XY<number>; quality: GifQuality | null; screen_enhancement?: boolean }
 export type GifQuality = {
 /**

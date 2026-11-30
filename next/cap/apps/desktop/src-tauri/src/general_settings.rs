@@ -1,3 +1,4 @@
+use crate::ai_edit::AiEditSettings;
 use crate::cloud_asr::CloudAsrSettings;
 use crate::updates::UpdateChannel;
 use crate::window_exclusion::WindowExclusion;
@@ -269,6 +270,8 @@ pub struct GeneralSettingsStore {
     pub enable_gpui_app: bool,
     #[serde(default)]
     pub cloud_asr: CloudAsrSettings,
+    #[serde(default)]
+    pub ai_edit: AiEditSettings,
 }
 
 fn default_enable_native_camera_preview() -> bool {
@@ -395,6 +398,7 @@ impl Default for GeneralSettingsStore {
             update_channel: UpdateChannel::Stable,
             enable_gpui_app: false,
             cloud_asr: CloudAsrSettings::default(),
+            ai_edit: AiEditSettings::default(),
         }
     }
 }

@@ -14,6 +14,7 @@ mod camera_legacy;
 #[cfg(target_os = "macos")]
 mod camera_native;
 mod captions;
+mod ai_edit;
 mod cloud_asr;
 mod capture_preview;
 mod capture_style;
@@ -7187,6 +7188,10 @@ fn specta_builder() -> tauri_specta::Builder {
             captions::save_model_file,
             captions::transcribe_audio,
             cloud_asr::transcribe_audio_cloud,
+            ai_edit::get_ai_edit_environment,
+            ai_edit::load_project_config_from_disk,
+            ai_edit::run_ai_edit_with_api,
+            ai_edit::run_ai_edit_with_cli_agent,
             captions::save_captions,
             captions::load_captions,
             captions::get_model_download_status,

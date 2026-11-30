@@ -15,7 +15,7 @@ import {
 } from "solid-js";
 import { produce } from "solid-js/store";
 import toast from "solid-toast";
-import { MotionGroup } from "~/components/InterfaceMotion";
+import { MotionGroup, MotionSwitch } from "~/components/InterfaceMotion";
 import { MotionText } from "~/components/MotionText";
 import { Toggle } from "~/components/Toggle";
 import Tooltip from "~/components/Tooltip";
@@ -990,330 +990,406 @@ export function CaptionsTab(props: {
 				</button>
 			</MotionGroup>
 
-			<div class="jk-ed-card flex flex-col gap-2.5 p-3.5">
-				<Show when={transcriptionMode() === "local"}>
-					<Field name={localize("Model")}>
-						<KSelect<string>
-							options={availableModelOptions().map((model) => model.name)}
-							value={selectedModel()}
-							onChange={(value: string | null) => {
-								if (value) setSelectedModel(value);
-							}}
-							itemComponent={(props) => {
-								const model = availableModelOptions().find(
-									(option) => option.name === props.item.rawValue,
-								);
+			<div class="jk-ed-card flex flex-col gap-2.5 p-3.5 overflow-hidden">
+				<MotionSwitch
+					value={transcriptionMode()}
+					kind="subpage"
+					order={["local", "cloud"] as const}
+				>
+					{(activeMode) => (
+						<Show
+							when={activeMode() === "cloud"}
+							fallback={
+								<div class="flex flex-col gap-2.5">
+									<Field name={localize("Model")}>
+										<KSelect<string>
+											options={availableModelOptions().map(
+												(model) => model.name,
+											)}
+											value={selectedModel()}
+											onChange={(value: string | null) => {
+												if (value) setSelectedModel(value);
+											}}
+											itemComponent={(props) => {
+												const model = availableModelOptions().find(
+													(option) => option.name === props.item.rawValue,
+												);
 
-								return (
-									<MenuItem<typeof KSelect.Item>
-										as={KSelect.Item}
-										item={props.item}
-									>
-										<div class="flex gap-3 items-center w-full">
-											<div class="flex-1 min-w-0">
-												<div class="flex gap-1.5 items-center text-ed-text-1">
-													<KSelect.ItemLabel class="font-medium truncate">
-														{localize(model?.label ?? props.item.rawValue)}
-													</KSelect.ItemLabel>
-													<Show when={model}>
-														<Tooltip openDelay={0} content={model?.modelName}>
-															<button
-																type="button"
-																class="flex shrink-0 transition-colors text-ed-text-3 hover:text-ed-text-1"
-																onPointerDown={(event) =>
-																	event.stopPropagation()
-																}
-																onClick={(event) => event.stopPropagation()}
+												return (
+													<MenuItem<typeof KSelect.Item>
+														as={KSelect.Item}
+														item={props.item}
+													>
+														<div class="flex gap-3 items-center w-full">
+															<div class="flex-1 min-w-0">
+																<div class="flex gap-1.5 items-center text-ed-text-1">
+																	<KSelect.ItemLabel class="font-medium truncate">
+																		{localize(
+																			model?.label ?? props.item.rawValue,
+																		)}
+																	</KSelect.ItemLabel>
+																	<Show when={model}>
+																		<Tooltip
+																			openDelay={0}
+																			content={model?.modelName}
+																		>
+																			<button
+																				type="button"
+																				class="flex shrink-0 transition-colors text-ed-text-3 hover:text-ed-text-1"
+																				onPointerDown={(event) =>
+																					event.stopPropagation()
+																				}
+																				onClick={(event) =>
+																					event.stopPropagation()
+																				}
+																			>
+																				<IconLucideInfo class="size-3.5" />
+																			</button>
+																		</Tooltip>
+																	</Show>
+																</div>
+																<Show when={model}>
+																	<div class="text-[11px] truncate text-ed-text-2">
+																		{localize(model?.description ?? "")}
+																	</div>
+																</Show>
+															</div>
+															<Show when={model}>
+																<span class="shrink-0 text-[10px] text-ed-text-3">
+																	{model?.size}
+																</span>
+															</Show>
+														</div>
+													</MenuItem>
+												);
+											}}
+										>
+											<KSelect.Trigger class="flex flex-row gap-2 items-center px-2.5 py-1.5 w-full min-w-0 rounded-lg transition-colors outline-hidden bg-ed-ctl text-ed-text-1 hover:bg-ed-ctl-hover focus-visible:ring-1 focus-visible:ring-ed-accent">
+												<div class="flex-1 min-w-0 text-left">
+													<div class="flex gap-1.5 items-center">
+														<span class="text-[13px] font-medium truncate">
+															<MotionText
+																text={localize(
+																	selectedModelOption()?.label || "选择模型",
+																)}
+															/>
+														</span>
+														<Show when={selectedModelOption()}>
+															<Tooltip
+																openDelay={0}
+																content={selectedModelOption()?.modelName}
 															>
-																<IconLucideInfo class="size-3.5" />
-															</button>
-														</Tooltip>
+																<button
+																	type="button"
+																	class="flex shrink-0 transition-colors text-ed-text-3 hover:text-ed-text-1"
+																	onPointerDown={(event) =>
+																		event.stopPropagation()
+																	}
+																	onClick={(event) => event.stopPropagation()}
+																>
+																	<IconLucideInfo class="size-3.5" />
+																</button>
+															</Tooltip>
+														</Show>
+													</div>
+													<Show when={selectedModelOption()}>
+														<div class="text-[11px] truncate text-ed-text-2">
+															{localize(
+																selectedModelOption()?.description ?? "",
+															)}
+														</div>
 													</Show>
 												</div>
-												<Show when={model}>
-													<div class="text-[11px] truncate text-ed-text-2">
-														{localize(model?.description ?? "")}
-													</div>
+												<Show when={selectedModelOption()}>
+													<span class="shrink-0 text-[10px] text-ed-text-3">
+														{selectedModelOption()?.size}
+													</span>
 												</Show>
-											</div>
-											<Show when={model}>
-												<span class="shrink-0 text-[10px] text-ed-text-3">
-													{model?.size}
-												</span>
+												<KSelect.Icon>
+													<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
+												</KSelect.Icon>
+											</KSelect.Trigger>
+											<KSelect.Portal>
+												<PopperContent<typeof KSelect.Content>
+													as={KSelect.Content}
+													class={topLeftAnimateClasses}
+												>
+													<MenuItemList<typeof KSelect.Listbox>
+														as={KSelect.Listbox}
+													/>
+												</PopperContent>
+											</KSelect.Portal>
+										</KSelect>
+									</Field>
+
+									<Show when={!supportsParakeetTranscription()}>
+										<p class="text-[11px] leading-relaxed text-ed-text-3">
+											{localize(
+												"Parakeet caption models are unavailable on Intel Macs. Whisper models remain available.",
+											)}
+										</p>
+									</Show>
+
+									<p class="text-[11px] leading-relaxed text-ed-text-3">
+										{localize(
+											"One time download to your system. All captions are stored locally.",
+										)}
+									</p>
+								</div>
+							}
+						>
+							<div class="flex flex-col gap-2.5">
+								<MotionGroup
+									class="jk-ed-seg w-full"
+									label={localize("云端服务商")}
+								>
+									<For each={CLOUD_ASR_PROVIDERS}>
+										{(item) => (
+											<button
+												type="button"
+												aria-pressed={cloudAsrDraft().provider === item.id}
+												class="jk-ed-seg-item flex-1 px-1 text-[11px] outline-hidden"
+												onClick={() => updateCloudAsr({ provider: item.id })}
+											>
+												{localize(item.label)}
+											</button>
+										)}
+									</For>
+								</MotionGroup>
+
+								<p class="text-[11px] leading-relaxed text-ed-text-2">
+									<MotionText text={localize(activeCloudProviderMeta().hint)} />
+								</p>
+
+								<MotionSwitch
+									value={cloudAsrDraft().provider}
+									kind="subpage"
+									order={["doubao", "qwen", "openAiCompatible"] as const}
+								>
+									{(activeProvider) => (
+										<div class="flex flex-col gap-2.5">
+											<Show when={activeProvider() === "doubao"}>
+												<Field name={localize("App ID（X-Api-App-Key）")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().doubaoAppId}
+														placeholder={localize("火山引擎应用 App ID")}
+														onInput={(e) =>
+															updateCloudAsr({
+																doubaoAppId: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+												<Field
+													name={localize("Access Token（X-Api-Access-Key）")}
+												>
+													<div class="flex items-center gap-1.5">
+														<Input
+															type={showApiSecret() ? "text" : "password"}
+															value={cloudAsrDraft().doubaoAccessToken}
+															placeholder={localize(
+																"火山引擎语音 Access Token",
+															)}
+															onInput={(e) =>
+																updateCloudAsr({
+																	doubaoAccessToken: e.currentTarget.value,
+																})
+															}
+														/>
+														<EditorButton
+															size="md"
+															tooltipText={
+																showApiSecret()
+																	? localize("隐藏密钥")
+																	: localize("显示密钥")
+															}
+															leftIcon={
+																showApiSecret() ? (
+																	<IconLucideEyeOff />
+																) : (
+																	<IconLucideEye />
+																)
+															}
+															onClick={() => setShowApiSecret((v) => !v)}
+														/>
+													</div>
+												</Field>
+												<Field name={localize("Resource ID")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().doubaoResourceId}
+														placeholder="volc.bigasr.auc_turbo"
+														onInput={(e) =>
+															updateCloudAsr({
+																doubaoResourceId: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+												<Field name={localize("接口地址")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().doubaoEndpoint}
+														placeholder={DEFAULT_CLOUD_ASR.doubaoEndpoint}
+														onInput={(e) =>
+															updateCloudAsr({
+																doubaoEndpoint: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+											</Show>
+
+											<Show when={activeProvider() === "qwen"}>
+												<Field name={localize("百炼 API Key")}>
+													<div class="flex items-center gap-1.5">
+														<Input
+															type={showApiSecret() ? "text" : "password"}
+															value={cloudAsrDraft().qwenApiKey}
+															placeholder="sk-..."
+															onInput={(e) =>
+																updateCloudAsr({
+																	qwenApiKey: e.currentTarget.value,
+																})
+															}
+														/>
+														<EditorButton
+															size="md"
+															tooltipText={
+																showApiSecret()
+																	? localize("隐藏密钥")
+																	: localize("显示密钥")
+															}
+															leftIcon={
+																showApiSecret() ? (
+																	<IconLucideEyeOff />
+																) : (
+																	<IconLucideEye />
+																)
+															}
+															onClick={() => setShowApiSecret((v) => !v)}
+														/>
+													</div>
+												</Field>
+												<Field name={localize("模型名称")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().qwenModel}
+														placeholder="qwen3-asr-flash"
+														onInput={(e) =>
+															updateCloudAsr({
+																qwenModel: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+												<Field name={localize("接口地址")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().qwenEndpoint}
+														placeholder={DEFAULT_CLOUD_ASR.qwenEndpoint}
+														onInput={(e) =>
+															updateCloudAsr({
+																qwenEndpoint: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+											</Show>
+
+											<Show when={activeProvider() === "openAiCompatible"}>
+												<div class="flex flex-wrap gap-1.5">
+													<For each={OPENAI_COMPAT_PRESETS}>
+														{(preset) => (
+															<button
+																type="button"
+																aria-pressed={
+																	cloudAsrDraft().openaiEndpoint ===
+																		preset.endpoint &&
+																	cloudAsrDraft().openaiModel === preset.model
+																}
+																class="jk-ed-tile h-6 px-2 text-[11px]"
+																onClick={() =>
+																	updateCloudAsr({
+																		openaiEndpoint: preset.endpoint,
+																		openaiModel: preset.model,
+																	})
+																}
+															>
+																{localize(preset.label)}
+															</button>
+														)}
+													</For>
+												</div>
+												<Field name={localize("API Key")}>
+													<div class="flex items-center gap-1.5">
+														<Input
+															type={showApiSecret() ? "text" : "password"}
+															value={cloudAsrDraft().openaiApiKey}
+															placeholder="sk-..."
+															onInput={(e) =>
+																updateCloudAsr({
+																	openaiApiKey: e.currentTarget.value,
+																})
+															}
+														/>
+														<EditorButton
+															size="md"
+															tooltipText={
+																showApiSecret()
+																	? localize("隐藏密钥")
+																	: localize("显示密钥")
+															}
+															leftIcon={
+																showApiSecret() ? (
+																	<IconLucideEyeOff />
+																) : (
+																	<IconLucideEye />
+																)
+															}
+															onClick={() => setShowApiSecret((v) => !v)}
+														/>
+													</div>
+												</Field>
+												<Field name={localize("模型名称")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().openaiModel}
+														placeholder="whisper-1"
+														onInput={(e) =>
+															updateCloudAsr({
+																openaiModel: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
+												<Field name={localize("接口地址")}>
+													<Input
+														type="text"
+														value={cloudAsrDraft().openaiEndpoint}
+														placeholder={DEFAULT_CLOUD_ASR.openaiEndpoint}
+														onInput={(e) =>
+															updateCloudAsr({
+																openaiEndpoint: e.currentTarget.value,
+															})
+														}
+													/>
+												</Field>
 											</Show>
 										</div>
-									</MenuItem>
-								);
-							}}
-						>
-							<KSelect.Trigger class="flex flex-row gap-2 items-center px-2.5 py-1.5 w-full min-w-0 rounded-lg transition-colors outline-hidden bg-ed-ctl text-ed-text-1 hover:bg-ed-ctl-hover focus-visible:ring-1 focus-visible:ring-ed-accent">
-								<div class="flex-1 min-w-0 text-left">
-									<div class="flex gap-1.5 items-center">
-										<span class="text-[13px] font-medium truncate">
-											<MotionText
-												text={localize(
-													selectedModelOption()?.label || "选择模型",
-												)}
-											/>
-										</span>
-										<Show when={selectedModelOption()}>
-											<Tooltip
-												openDelay={0}
-												content={selectedModelOption()?.modelName}
-											>
-												<button
-													type="button"
-													class="flex shrink-0 transition-colors text-ed-text-3 hover:text-ed-text-1"
-													onPointerDown={(event) => event.stopPropagation()}
-													onClick={(event) => event.stopPropagation()}
-												>
-													<IconLucideInfo class="size-3.5" />
-												</button>
-											</Tooltip>
-										</Show>
-									</div>
-									<Show when={selectedModelOption()}>
-										<div class="text-[11px] truncate text-ed-text-2">
-											{localize(selectedModelOption()?.description ?? "")}
-										</div>
-									</Show>
-								</div>
-								<Show when={selectedModelOption()}>
-									<span class="shrink-0 text-[10px] text-ed-text-3">
-										{selectedModelOption()?.size}
-									</span>
-								</Show>
-								<KSelect.Icon>
-									<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
-								</KSelect.Icon>
-							</KSelect.Trigger>
-							<KSelect.Portal>
-								<PopperContent<typeof KSelect.Content>
-									as={KSelect.Content}
-									class={topLeftAnimateClasses}
-								>
-									<MenuItemList<typeof KSelect.Listbox> as={KSelect.Listbox} />
-								</PopperContent>
-							</KSelect.Portal>
-						</KSelect>
-					</Field>
+									)}
+								</MotionSwitch>
 
-					<Show when={!supportsParakeetTranscription()}>
-						<p class="text-[11px] leading-relaxed text-ed-text-3">
-							{localize(
-								"Parakeet caption models are unavailable on Intel Macs. Whisper models remain available.",
-							)}
-						</p>
-					</Show>
-
-					<p class="text-[11px] leading-relaxed text-ed-text-3">
-						{localize(
-							"One time download to your system. All captions are stored locally.",
-						)}
-					</p>
-				</Show>
-
-				<Show when={transcriptionMode() === "cloud"}>
-					<MotionGroup class="jk-ed-seg w-full" label={localize("云端服务商")}>
-						<For each={CLOUD_ASR_PROVIDERS}>
-							{(item) => (
-								<button
-									type="button"
-									aria-pressed={cloudAsrDraft().provider === item.id}
-									class="jk-ed-seg-item flex-1 px-1 text-[11px] outline-hidden"
-									onClick={() => updateCloudAsr({ provider: item.id })}
-								>
-									{localize(item.label)}
-								</button>
-							)}
-						</For>
-					</MotionGroup>
-
-					<p class="text-[11px] leading-relaxed text-ed-text-2">
-						{localize(activeCloudProviderMeta().hint)}
-					</p>
-
-					<Show when={cloudAsrDraft().provider === "doubao"}>
-						<Field name={localize("App ID（X-Api-App-Key）")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().doubaoAppId}
-								placeholder={localize("火山引擎应用 App ID")}
-								onInput={(e) =>
-									updateCloudAsr({ doubaoAppId: e.currentTarget.value })
-								}
-							/>
-						</Field>
-						<Field name={localize("Access Token（X-Api-Access-Key）")}>
-							<div class="flex items-center gap-1.5">
-								<Input
-									type={showApiSecret() ? "text" : "password"}
-									value={cloudAsrDraft().doubaoAccessToken}
-									placeholder={localize("火山引擎语音 Access Token")}
-									onInput={(e) =>
-										updateCloudAsr({
-											doubaoAccessToken: e.currentTarget.value,
-										})
-									}
-								/>
-								<EditorButton
-									size="md"
-									tooltipText={
-										showApiSecret()
-											? localize("隐藏密钥")
-											: localize("显示密钥")
-									}
-									leftIcon={
-										showApiSecret() ? <IconLucideEyeOff /> : <IconLucideEye />
-									}
-									onClick={() => setShowApiSecret((v) => !v)}
-								/>
+								<p class="text-[11px] leading-relaxed text-ed-text-3">
+									{localize(
+										"密钥仅保存在本机配置中；生成时音频片段将直接发送至你配置的云端服务商接口。",
+									)}
+								</p>
 							</div>
-						</Field>
-						<Field name={localize("Resource ID")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().doubaoResourceId}
-								placeholder="volc.bigasr.auc_turbo"
-								onInput={(e) =>
-									updateCloudAsr({ doubaoResourceId: e.currentTarget.value })
-								}
-							/>
-						</Field>
-						<Field name={localize("接口地址")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().doubaoEndpoint}
-								placeholder={DEFAULT_CLOUD_ASR.doubaoEndpoint}
-								onInput={(e) =>
-									updateCloudAsr({ doubaoEndpoint: e.currentTarget.value })
-								}
-							/>
-						</Field>
-					</Show>
-
-					<Show when={cloudAsrDraft().provider === "qwen"}>
-						<Field name={localize("百炼 API Key")}>
-							<div class="flex items-center gap-1.5">
-								<Input
-									type={showApiSecret() ? "text" : "password"}
-									value={cloudAsrDraft().qwenApiKey}
-									placeholder="sk-..."
-									onInput={(e) =>
-										updateCloudAsr({ qwenApiKey: e.currentTarget.value })
-									}
-								/>
-								<EditorButton
-									size="md"
-									tooltipText={
-										showApiSecret()
-											? localize("隐藏密钥")
-											: localize("显示密钥")
-									}
-									leftIcon={
-										showApiSecret() ? <IconLucideEyeOff /> : <IconLucideEye />
-									}
-									onClick={() => setShowApiSecret((v) => !v)}
-								/>
-							</div>
-						</Field>
-						<Field name={localize("模型名称")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().qwenModel}
-								placeholder="qwen3-asr-flash"
-								onInput={(e) =>
-									updateCloudAsr({ qwenModel: e.currentTarget.value })
-								}
-							/>
-						</Field>
-						<Field name={localize("接口地址")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().qwenEndpoint}
-								placeholder={DEFAULT_CLOUD_ASR.qwenEndpoint}
-								onInput={(e) =>
-									updateCloudAsr({ qwenEndpoint: e.currentTarget.value })
-								}
-							/>
-						</Field>
-					</Show>
-
-					<Show when={cloudAsrDraft().provider === "openAiCompatible"}>
-						<div class="flex flex-wrap gap-1.5">
-							<For each={OPENAI_COMPAT_PRESETS}>
-								{(preset) => (
-									<button
-										type="button"
-										aria-pressed={
-											cloudAsrDraft().openaiEndpoint === preset.endpoint &&
-											cloudAsrDraft().openaiModel === preset.model
-										}
-										class="jk-ed-tile h-6 px-2 text-[11px]"
-										onClick={() =>
-											updateCloudAsr({
-												openaiEndpoint: preset.endpoint,
-												openaiModel: preset.model,
-											})
-										}
-									>
-										{localize(preset.label)}
-									</button>
-								)}
-							</For>
-						</div>
-						<Field name={localize("API Key")}>
-							<div class="flex items-center gap-1.5">
-								<Input
-									type={showApiSecret() ? "text" : "password"}
-									value={cloudAsrDraft().openaiApiKey}
-									placeholder="sk-..."
-									onInput={(e) =>
-										updateCloudAsr({ openaiApiKey: e.currentTarget.value })
-									}
-								/>
-								<EditorButton
-									size="md"
-									tooltipText={
-										showApiSecret()
-											? localize("隐藏密钥")
-											: localize("显示密钥")
-									}
-									leftIcon={
-										showApiSecret() ? <IconLucideEyeOff /> : <IconLucideEye />
-									}
-									onClick={() => setShowApiSecret((v) => !v)}
-								/>
-							</div>
-						</Field>
-						<Field name={localize("模型名称")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().openaiModel}
-								placeholder="whisper-1"
-								onInput={(e) =>
-									updateCloudAsr({ openaiModel: e.currentTarget.value })
-								}
-							/>
-						</Field>
-						<Field name={localize("接口地址")}>
-							<Input
-								type="text"
-								value={cloudAsrDraft().openaiEndpoint}
-								placeholder={DEFAULT_CLOUD_ASR.openaiEndpoint}
-								onInput={(e) =>
-									updateCloudAsr({ openaiEndpoint: e.currentTarget.value })
-								}
-							/>
-						</Field>
-					</Show>
-
-					<p class="text-[11px] leading-relaxed text-ed-text-3">
-						{localize(
-							"密钥仅保存在本机配置中；生成时音频片段将直接发送至你配置的云端服务商接口。",
-						)}
-					</p>
-				</Show>
+						</Show>
+					)}
+				</MotionSwitch>
 
 				<Field name={localize("识别语言")} inline>
 					<KSelect<string>
@@ -1363,122 +1439,130 @@ export function CaptionsTab(props: {
 					</KSelect>
 				</Field>
 
-				<Show
-					when={transcriptionMode() === "cloud"}
-					fallback={
+				<MotionSwitch
+					value={transcriptionMode()}
+					kind="subpage"
+					order={["local", "cloud"] as const}
+				>
+					{(activeMode) => (
 						<Show
-							when={downloadedModels().includes(selectedModel())}
+							when={activeMode() === "cloud"}
 							fallback={
-								<div class="flex flex-col gap-2">
-									<Button
-										class="flex gap-2 justify-center items-center w-full"
-										onClick={downloadModel}
-										disabled={isDownloading()}
-									>
-										<Show
-											when={isDownloading()}
-											fallback={
-												<>
-													<IconLucideDownload class="size-4" />
-													{localize("下载{model}模型", {
-														model: localize(
-															selectedModelOption()?.label ?? "字幕",
-														),
-													})}
-												</>
-											}
-										>
-											{localize("正在下载{model}模型… {progress}%", {
-												model: localize(
-													downloadingModelOption()?.label ?? "字幕",
-												),
-												progress: downloadPercent(),
-											})}
-										</Show>
-									</Button>
-									<Show when={isDownloading()}>
-										<div class="flex flex-col gap-1.5">
-											<div
-												class="overflow-hidden w-full h-1.5 rounded-full bg-ed-ctl"
-												role="progressbar"
-												aria-valuemin="0"
-												aria-valuemax="100"
-												aria-valuenow={downloadPercent()}
+								<Show
+									when={downloadedModels().includes(selectedModel())}
+									fallback={
+										<div class="flex flex-col gap-2">
+											<Button
+												class="flex gap-2 justify-center items-center w-full"
+												onClick={downloadModel}
+												disabled={isDownloading()}
 											>
-												<div
-													class="h-1.5 rounded-full transition-all duration-300 bg-ed-accent"
-													style={{
-														width: `${clampDownloadProgress(downloadProgress())}%`,
-													}}
-												/>
-											</div>
-											<p class="text-[11px] leading-relaxed text-ed-text-3">
-												{downloadMessage() === "Preparing model download"
-													? localize("正在准备模型下载…")
-													: localize(
-															"下载模型期间请保持应用开启。编辑器重新加载后会自动连接。",
-														)}
-											</p>
+												<Show
+													when={isDownloading()}
+													fallback={
+														<>
+															<IconLucideDownload class="size-4" />
+															{localize("下载{model}模型", {
+																model: localize(
+																	selectedModelOption()?.label ?? "字幕",
+																),
+															})}
+														</>
+													}
+												>
+													{localize("正在下载{model}模型… {progress}%", {
+														model: localize(
+															downloadingModelOption()?.label ?? "字幕",
+														),
+														progress: downloadPercent(),
+													})}
+												</Show>
+											</Button>
+											<Show when={isDownloading()}>
+												<div class="flex flex-col gap-1.5">
+													<div
+														class="overflow-hidden w-full h-1.5 rounded-full bg-ed-ctl"
+														role="progressbar"
+														aria-valuemin="0"
+														aria-valuemax="100"
+														aria-valuenow={downloadPercent()}
+													>
+														<div
+															class="h-1.5 rounded-full transition-all duration-300 bg-ed-accent"
+															style={{
+																width: `${clampDownloadProgress(downloadProgress())}%`,
+															}}
+														/>
+													</div>
+													<p class="text-[11px] leading-relaxed text-ed-text-3">
+														{downloadMessage() === "Preparing model download"
+															? localize("正在准备模型下载…")
+															: localize(
+																	"下载模型期间请保持应用开启。编辑器重新加载后会自动连接。",
+																)}
+													</p>
+												</div>
+											</Show>
 										</div>
-									</Show>
-								</div>
+									}
+								>
+									<div class="flex flex-col gap-2">
+										<Show when={hasAudio()}>
+											<Button
+												onClick={generateCaptions}
+												disabled={isGenerating() || deletingModel() !== null}
+												class="w-full"
+											>
+												{isGenerating()
+													? localize("Generating...")
+													: hasCaptions()
+														? localize("重新生成字幕")
+														: localize("生成字幕")}
+											</Button>
+										</Show>
+										<div class="flex gap-2 justify-between items-center text-[11px] text-ed-text-3">
+											<span class="flex gap-1.5 items-center min-w-0">
+												<IconCapCircleCheck class="shrink-0 size-3.5 text-ed-text-3" />
+												<span class="truncate">
+													{localize(selectedModelOption()?.label ?? "字幕")}{" "}
+													{localize("model downloaded")}
+												</span>
+											</span>
+											<EditorButton
+												size="sm"
+												leftIcon={<IconLucideTrash2 />}
+												onClick={deleteModel}
+												disabled={
+													isGenerating() ||
+													isDownloading() ||
+													deletingModel() === selectedModel()
+												}
+											>
+												{deletingModel() === selectedModel()
+													? localize("正在删除…")
+													: localize("Delete")}
+											</EditorButton>
+										</div>
+									</div>
+								</Show>
 							}
 						>
-							<div class="flex flex-col gap-2">
-								<Show when={hasAudio()}>
-									<Button
-										onClick={generateCaptions}
-										disabled={isGenerating() || deletingModel() !== null}
-										class="w-full"
-									>
-										{isGenerating()
-											? localize("Generating...")
-											: hasCaptions()
-												? localize("重新生成字幕")
-												: localize("生成字幕")}
-									</Button>
-								</Show>
-								<div class="flex gap-2 justify-between items-center text-[11px] text-ed-text-3">
-									<span class="flex gap-1.5 items-center min-w-0">
-										<IconCapCircleCheck class="shrink-0 size-3.5 text-ed-text-3" />
-										<span class="truncate">
-											{localize(selectedModelOption()?.label ?? "字幕")}{" "}
-											{localize("model downloaded")}
-										</span>
-									</span>
-									<EditorButton
-										size="sm"
-										leftIcon={<IconLucideTrash2 />}
-										onClick={deleteModel}
-										disabled={
-											isGenerating() ||
-											isDownloading() ||
-											deletingModel() === selectedModel()
-										}
-									>
-										{deletingModel() === selectedModel()
-											? localize("正在删除…")
-											: localize("Delete")}
-									</EditorButton>
-								</div>
-							</div>
+							<Show when={hasAudio()}>
+								<Button
+									onClick={generateCaptions}
+									disabled={isGenerating() || !cloudReady()}
+									class="w-full"
+								>
+									{isGenerating()
+										? localize("正在调用云端模型识别…")
+										: hasCaptions()
+											? localize("重新使用云端 API 生成字幕")
+											: localize("使用云端 API 生成字幕")}
+								</Button>
+							</Show>
 						</Show>
-					}
-				>
-					<Show when={hasAudio()}>
-						<Button
-							onClick={generateCaptions}
-							disabled={isGenerating() || !cloudReady()}
-							class="w-full"
-						>
-							{isGenerating()
-								? localize("正在调用云端模型识别…")
-								: hasCaptions()
-									? localize("重新使用云端 API 生成字幕")
-									: localize("使用云端 API 生成字幕")}
-						</Button>
-					</Show>
-				</Show>
+					)}
+				</MotionSwitch>
 			</div>
 
 			<div class="w-full border-t border-ed-line" />
