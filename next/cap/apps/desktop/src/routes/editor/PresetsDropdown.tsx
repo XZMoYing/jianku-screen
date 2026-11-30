@@ -73,10 +73,7 @@ export function PresetsDropdown() {
 								<KDropdownMenu.Portal>
 									<MenuItemList<typeof KDropdownMenu.SubContent>
 										as={KDropdownMenu.SubContent}
-										class={cx(
-											"w-52 animate-in fade-in slide-in-from-left-1",
-											dropdownContainerClasses,
-										)}
+										class={cx("w-52", dropdownContainerClasses)}
 									>
 										<DropdownItem
 											onSelect={() => {
@@ -130,10 +127,7 @@ export function PresetsDropdown() {
 											<KDropdownMenu.Portal>
 												<MenuItemList<typeof KDropdownMenu.SubContent>
 													as={KDropdownMenu.SubContent}
-													class={cx(
-														"w-52 animate-in fade-in slide-in-from-left-1",
-														dropdownContainerClasses,
-													)}
+													class={cx("w-52", dropdownContainerClasses)}
 												>
 													<DropdownItem
 														onSelect={() => {

@@ -471,7 +471,7 @@ export function PlayerContent(props: {
 						<KSelect.Trigger
 							aria-label={localize("预览清晰度")}
 							title={`${localize(previewQualityLabel(previewResolutionOption()))} · ${previewResolutionOption().outputSize.x} × ${previewResolutionOption().outputSize.y}`}
-							class="jk-chip-btn flex flex-row gap-1.5 items-center justify-center px-2.5 h-7 min-w-20 max-w-40 rounded-lg text-[11.5px] font-mono leading-none text-ed-text-1 outline-hidden focus-visible:ring-2 focus-visible:ring-ed-accent"
+							class="jk-chip-btn inline-flex flex-row gap-1.5 items-center justify-center pl-3 pr-2 h-7 min-w-[4.75rem] max-w-40 rounded-lg text-[12px] font-medium tabular-nums leading-none text-ed-text-1 outline-hidden focus-visible:ring-2 focus-visible:ring-ed-accent"
 						>
 							<KSelect.Value<PreviewResolutionOption> class="inline-flex items-center justify-center truncate leading-none">
 								{(state) => (
@@ -634,7 +634,7 @@ export function PlayerContent(props: {
 							<MenuItem<typeof KSelect.Item>
 								as={KSelect.Item}
 								item={itemProps.item}
-								class="min-w-[4.5rem] justify-between"
+								class="min-w-[4.5rem] justify-center"
 							>
 								<KSelect.ItemLabel class="tabular-nums">
 									{formatPreviewSpeed(itemProps.item.rawValue)}
@@ -646,7 +646,7 @@ export function PlayerContent(props: {
 							<KSelect.Trigger
 								aria-label={localize("预览倍速")}
 								class={cx(
-									"jk-chip-btn flex h-7 min-w-[2.8rem] items-center justify-center rounded-lg px-2 font-mono text-[11.5px] font-medium leading-none tabular-nums",
+									"jk-chip-btn inline-flex h-7 min-w-[2.85rem] items-center justify-center rounded-lg px-2.5 text-[12px] font-medium leading-none tabular-nums",
 									previewSpeed() !== 1 &&
 										"border-[var(--jk-primary)] text-[var(--jk-primary)]",
 								)}

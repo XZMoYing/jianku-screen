@@ -428,8 +428,8 @@ export function MenuItemList<T extends ValidComponent = "div">(
 		<Polymorphic
 			{...props}
 			class={cx(
+				"space-y-0.5 p-1.5 overflow-y-auto outline-hidden",
 				props.class,
-				"space-y-1.5 p-1.5 overflow-y-auto outline-hidden",
 			)}
 		/>
 	);
