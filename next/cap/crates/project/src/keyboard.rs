@@ -504,7 +504,7 @@ pub fn synchronize_legacy_keyboard(
     {
         return;
     }
-    let settings = project
+    let mut effective_settings = project
         .keyboard
         .as_ref()
         .map(|keyboard| keyboard.settings.clone())
@@ -521,25 +521,54 @@ pub fn synchronize_legacy_keyboard(
     events
         .presses
         .sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
-    let legacy = group_key_events(
+    let mut legacy = group_key_events(
         &events,
-        settings.grouping_threshold_ms,
-        f64::from(settings.linger_duration) * 1000.0,
-        settings.show_modifiers,
-        settings.show_special_keys,
+        effective_settings.grouping_threshold_ms,
+        f64::from(effective_settings.linger_duration) * 1000.0,
+        effective_settings.show_modifiers,
+        effective_settings.show_special_keys,
     );
-    let unchanged =
+    let mut unchanged =
         takes.is_some() && legacy_keyboard_tracks_match(&legacy, &timeline.keyboard_segments);
-    let stale_cut_track = takes.as_ref().is_some_and(|takes| takes.len() == 1)
+    let mut stale_cut_track = takes.as_ref().is_some_and(|takes| takes.len() == 1)
         && legacy_keyboard_after_cuts(&legacy, timeline).is_some_and(|projected| {
             legacy_keyboard_tracks_match(&projected, &timeline.keyboard_segments)
         });
+    const HISTORICAL_LEGACY_LINGER_SECS: f32 = 0.8;
+    if !unchanged
+        && !stale_cut_track
+        && (effective_settings.linger_duration - HISTORICAL_LEGACY_LINGER_SECS).abs() > 1e-4
+    {
+        let historical_legacy = group_key_events(
+            &events,
+            effective_settings.grouping_threshold_ms,
+            f64::from(HISTORICAL_LEGACY_LINGER_SECS) * 1000.0,
+            effective_settings.show_modifiers,
+            effective_settings.show_special_keys,
+        );
+        let unchanged_historical = takes.is_some()
+            && legacy_keyboard_tracks_match(&historical_legacy, &timeline.keyboard_segments);
+        let stale_cut_historical = takes.as_ref().is_some_and(|takes| takes.len() == 1)
+            && legacy_keyboard_after_cuts(&historical_legacy, timeline).is_some_and(|projected| {
+                legacy_keyboard_tracks_match(&projected, &timeline.keyboard_segments)
+            });
+        if unchanged_historical || stale_cut_historical {
+            effective_settings.linger_duration = HISTORICAL_LEGACY_LINGER_SECS;
+            legacy = historical_legacy;
+            unchanged = unchanged_historical;
+            stale_cut_track = stale_cut_historical;
+        }
+    }
     if !unchanged && !stale_cut_track {
-        timeline.keyboard_segments = project_legacy_keyboard_track(meta, timeline, &settings);
+        timeline.keyboard_segments =
+            project_legacy_keyboard_track(meta, timeline, &effective_settings);
         return;
     }
-    let mut generated =
-        project_keyboard_events(takes.as_deref().unwrap_or_default(), timeline, &settings);
+    let mut generated = project_keyboard_events(
+        takes.as_deref().unwrap_or_default(),
+        timeline,
+        &effective_settings,
+    );
     let clip_offsets = crate::caption_timing::clip_timeline_offsets(timeline);
     let holds = timeline.hold_windows();
     for segment in &mut generated {

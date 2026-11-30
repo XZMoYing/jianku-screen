@@ -1,12 +1,15 @@
 import { Button } from "@cap/ui-solid";
 import { Select as KSelect } from "@kobalte/core/select";
 import { cx } from "cva";
-import { batch, createMemo, createSignal, Show } from "solid-js";
+import { batch, createMemo, createSignal, For, Show } from "solid-js";
 import toast from "solid-toast";
+import { MotionGroup } from "~/components/InterfaceMotion";
 import { Toggle } from "~/components/Toggle";
 import {
 	defaultKeyboardSettings,
 	type KeyboardSettings,
+	type KeycapPresetId,
+	type KeycapSpringCurve,
 } from "~/store/keyboard";
 import { t as localize } from "~/utils/i18n";
 import type { OrganizationBrandColorSwatch } from "~/utils/organization-branding";
@@ -21,7 +24,6 @@ import {
 import {
 	FONT_OPTIONS,
 	getTextWeightLabel,
-	HexColorInput,
 	KEYBOARD_POSITION_OPTIONS,
 	TEXT_WEIGHT_OPTIONS,
 } from "./text-style";
@@ -41,7 +43,25 @@ import {
 const selectTriggerClass =
 	"flex flex-row gap-1.5 items-center px-2 h-7 max-w-full rounded-[7px] text-[13px] transition-colors outline-hidden bg-ed-ctl text-ed-text-1 hover:bg-ed-ctl-hover focus-visible:ring-1 focus-visible:ring-ed-accent";
 
-export function KeyboardTab(props: {
+const KEYCAP_PRESETS: ReadonlyArray<{ id: KeycapPresetId; label: string }> = [
+	{ id: "sapphire-glass", label: "柔雾液态玻璃" },
+	{ id: "pbt-mech", label: "PBT 客制化机械" },
+	{ id: "mac-scissor", label: "Mac 剪刀脚薄膜" },
+	{ id: "leica-alu", label: "莱卡阳极石墨铝" },
+	{ id: "cream-sa", label: "温润奶白 SA 球帽" },
+	{ id: "smoked-rgb", label: "黑透烟熏透光轴" },
+];
+
+const SPRING_CURVE_OPTIONS: ReadonlyArray<{
+	id: KeycapSpringCurve;
+	label: string;
+}> = [
+	{ id: "crisp", label: "干脆利落" },
+	{ id: "balanced", label: "自然回弹" },
+	{ id: "bouncy", label: "Q弹果冻" },
+];
+
+export function KeyboardTab(_props: {
 	brandColorSwatches: OrganizationBrandColorSwatch[];
 }) {
 	const {
@@ -57,9 +77,10 @@ export function KeyboardTab(props: {
 	): NonNullable<KeyboardSettings[K]> => {
 		const settings = project?.keyboard?.settings;
 		if (settings && key in settings) {
-			return (settings as Record<string, unknown>)[
-				key as string
-			] as NonNullable<KeyboardSettings[K]>;
+			const val = (settings as Record<string, unknown>)[key as string];
+			if (val !== undefined && val !== null) {
+				return val as NonNullable<KeyboardSettings[K]>;
+			}
 		}
 		return defaultKeyboardSettings[key] as NonNullable<KeyboardSettings[K]>;
 	};
@@ -167,7 +188,7 @@ export function KeyboardTab(props: {
 
 	return (
 		<div class="flex flex-col gap-3.5">
-			<div class="flex flex-row gap-2 items-center min-h-[22px]">
+			<div class="jk-ed-card flex flex-row gap-2 items-center px-3.5 py-2.5">
 				<SectionLabel name={localize("Show keyboard")} />
 				<span class="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-ed-ctl text-ed-text-2">
 					{localize("Beta")}
@@ -179,14 +200,170 @@ export function KeyboardTab(props: {
 					/>
 				</div>
 			</div>
+
 			<div
 				class={cx(
 					"flex flex-col gap-3.5",
 					!getSetting("enabled") && "opacity-50 pointer-events-none",
 				)}
 			>
-				<Section name={localize("Font settings")}>
-					<div class="flex flex-col gap-2">
+				<Section name={localize("按键质感预设")}>
+					<div class="jk-ed-card grid grid-cols-2 gap-2 p-3">
+						<For each={KEYCAP_PRESETS}>
+							{(preset) => (
+								<button
+									type="button"
+									aria-pressed={getSetting("preset") === preset.id}
+									class="jk-kbd-preset-card outline-hidden"
+									onClick={() => updateSetting("preset", preset.id)}
+								>
+									<div class="jk-kbd-sample-row" aria-hidden="true">
+										<span
+											class="jk-mini-cap"
+											data-preset={preset.id}
+											data-accent="true"
+										>
+											<span>⌘</span>
+										</span>
+										<span class="jk-mini-cap" data-preset={preset.id}>
+											<span>K</span>
+										</span>
+									</div>
+									<span class="text-[11.5px] font-medium leading-tight truncate max-w-full">
+										{localize(preset.label)}
+									</span>
+								</button>
+							)}
+						</For>
+					</div>
+				</Section>
+
+				<Section name={localize("动效与尺寸")}>
+					<div class="jk-ed-card flex flex-col gap-2.5 p-3.5">
+						<div class="flex flex-col gap-1.5">
+							<span class="text-xs text-ed-text-2">
+								{localize("弹出非线性曲线")}
+							</span>
+							<MotionGroup
+								class="jk-ed-seg w-full"
+								label={localize("弹出非线性曲线")}
+							>
+								<For each={SPRING_CURVE_OPTIONS}>
+									{(opt) => (
+										<button
+											type="button"
+											aria-pressed={getSetting("springCurve") === opt.id}
+											class="jk-ed-seg-item flex-1 outline-hidden"
+											onClick={() => updateSetting("springCurve", opt.id)}
+										>
+											{localize(opt.label)}
+										</button>
+									)}
+								</For>
+							</MotionGroup>
+						</div>
+
+						<Field
+							name={localize("按键大小")}
+							inline
+							value={`${getSetting("size")} px`}
+						>
+							<Slider
+								value={[getSetting("size")]}
+								onChange={(v) => updateSetting("size", v[0])}
+								minValue={32}
+								maxValue={84}
+								step={1}
+								formatTooltip=" px"
+							/>
+						</Field>
+
+						<Field
+							name={localize("显示区最大宽度")}
+							inline
+							value={`${getSetting("maxWidth")} px`}
+						>
+							<Slider
+								value={[getSetting("maxWidth")]}
+								onChange={(v) => updateSetting("maxWidth", v[0])}
+								minValue={280}
+								maxValue={900}
+								step={10}
+								formatTooltip=" px"
+							/>
+						</Field>
+
+						<Field
+							name={localize("Linger Duration")}
+							inline
+							value={`${getSetting("lingerDuration").toFixed(1)} s`}
+						>
+							<Slider
+								value={[Math.round(getSetting("lingerDuration") * 10)]}
+								onChange={(v) => updateSetting("lingerDuration", v[0] / 10)}
+								minValue={5}
+								maxValue={60}
+								step={1}
+								formatTooltip={(v) => `${(v / 10).toFixed(1)} s`}
+							/>
+						</Field>
+
+						<Field name={localize("Position")} inline>
+							<KSelect<string>
+								options={KEYBOARD_POSITION_OPTIONS.map((p) => p.value)}
+								value={getSetting("position")}
+								onChange={(value) => {
+									if (value === null) return;
+									updateSetting("position", value);
+								}}
+								itemComponent={(props) => (
+									<MenuItem<typeof KSelect.Item>
+										as={KSelect.Item}
+										item={props.item}
+									>
+										<KSelect.ItemLabel class="flex-1">
+											{localize(
+												KEYBOARD_POSITION_OPTIONS.find(
+													(p) => p.value === props.item.rawValue,
+												)?.label ?? "",
+											)}
+										</KSelect.ItemLabel>
+									</MenuItem>
+								)}
+							>
+								<KSelect.Trigger class={selectTriggerClass}>
+									<KSelect.Value<string> class="truncate">
+										{(state) => (
+											<span>
+												{localize(
+													KEYBOARD_POSITION_OPTIONS.find(
+														(p) => p.value === state.selectedOption(),
+													)?.label ?? "",
+												)}
+											</span>
+										)}
+									</KSelect.Value>
+									<KSelect.Icon>
+										<IconCapChevronDown class="shrink-0 size-3.5 text-ed-text-3" />
+									</KSelect.Icon>
+								</KSelect.Trigger>
+								<KSelect.Portal>
+									<PopperContent<typeof KSelect.Content>
+										as={KSelect.Content}
+										class={topSlideAnimateClasses}
+									>
+										<MenuItemList<typeof KSelect.Listbox>
+											as={KSelect.Listbox}
+										/>
+									</PopperContent>
+								</KSelect.Portal>
+							</KSelect>
+						</Field>
+					</div>
+				</Section>
+
+				<Section name={localize("字体与行为")}>
+					<div class="jk-ed-card flex flex-col gap-1.5 p-3.5">
 						<Field name={localize("Font Family")} inline>
 							<KSelect<string>
 								options={FONT_OPTIONS.map((f) => f.value)}
@@ -202,11 +379,9 @@ export function KeyboardTab(props: {
 									>
 										<KSelect.ItemLabel class="flex-1">
 											{localize(
-												localize(
-													FONT_OPTIONS.find(
-														(f) => f.value === props.item.rawValue,
-													)?.label ?? "",
-												) ?? "",
+												FONT_OPTIONS.find(
+													(f) => f.value === props.item.rawValue,
+												)?.label ?? "",
 											)}
 										</KSelect.ItemLabel>
 									</MenuItem>
@@ -216,11 +391,9 @@ export function KeyboardTab(props: {
 									<KSelect.Value<string> class="truncate">
 										{(state) =>
 											localize(
-												localize(
-													FONT_OPTIONS.find(
-														(f) => f.value === state.selectedOption(),
-													)?.label ?? "",
-												) ?? "",
+												FONT_OPTIONS.find(
+													(f) => f.value === state.selectedOption(),
+												)?.label ?? "",
 											)
 										}
 									</KSelect.Value>
@@ -242,171 +415,63 @@ export function KeyboardTab(props: {
 							</KSelect>
 						</Field>
 
-						<Field name={localize("Size")} inline>
-							<Slider
-								value={[getSetting("size")]}
-								onChange={(v) => updateSetting("size", v[0])}
-								minValue={12}
-								maxValue={100}
-								step={1}
-							/>
-						</Field>
-
-						<Field name={localize("Text Color")}>
-							<HexColorInput
-								value={getSetting("color")}
-								brandColorSwatches={props.brandColorSwatches}
-								onChange={(value) => updateSetting("color", value)}
-							/>
-						</Field>
-					</div>
-				</Section>
-
-				<div class="w-full border-t border-ed-line" />
-
-				<Section name={localize("Background settings")}>
-					<div class="flex flex-col gap-2">
-						<Field name={localize("Background Color")}>
-							<HexColorInput
-								value={getSetting("backgroundColor")}
-								brandColorSwatches={props.brandColorSwatches}
-								onChange={(value) => updateSetting("backgroundColor", value)}
-							/>
-						</Field>
-
-						<Field name={localize("Background Opacity")} inline>
-							<Slider
-								value={[getSetting("backgroundOpacity")]}
-								onChange={(v) => updateSetting("backgroundOpacity", v[0])}
-								minValue={0}
-								maxValue={100}
-								step={1}
-							/>
-						</Field>
-					</div>
-				</Section>
-
-				<div class="w-full border-t border-ed-line" />
-
-				<div class="flex flex-col gap-2">
-					<Field name={localize("Position")} inline>
-						<KSelect<string>
-							options={KEYBOARD_POSITION_OPTIONS.map((p) => p.value)}
-							value={getSetting("position")}
-							onChange={(value) => {
-								if (value === null) return;
-								updateSetting("position", value);
-							}}
-							itemComponent={(props) => (
-								<MenuItem<typeof KSelect.Item>
-									as={KSelect.Item}
-									item={props.item}
-								>
-									<KSelect.ItemLabel class="flex-1">
-										{localize(
-											localize(
-												KEYBOARD_POSITION_OPTIONS.find(
-													(p) => p.value === props.item.rawValue,
-												)?.label ?? "",
-											) ?? "",
-										)}
-									</KSelect.ItemLabel>
-								</MenuItem>
-							)}
-						>
-							<KSelect.Trigger class={selectTriggerClass}>
-								<KSelect.Value<string> class="truncate">
-									{(state) => (
-										<span>
-											{localize(
-												localize(
-													KEYBOARD_POSITION_OPTIONS.find(
-														(p) => p.value === state.selectedOption(),
-													)?.label ?? "",
-												) ?? "",
-											)}
-										</span>
-									)}
-								</KSelect.Value>
-								<KSelect.Icon>
-									<IconCapChevronDown class="shrink-0 size-3.5 text-ed-text-3" />
-								</KSelect.Icon>
-							</KSelect.Trigger>
-							<KSelect.Portal>
-								<PopperContent<typeof KSelect.Content>
-									as={KSelect.Content}
-									class={topSlideAnimateClasses}
-								>
-									<MenuItemList<typeof KSelect.Listbox> as={KSelect.Listbox} />
-								</PopperContent>
-							</KSelect.Portal>
-						</KSelect>
-					</Field>
-
-					<Field name={localize("Font Weight")} inline>
-						<KSelect
-							options={TEXT_WEIGHT_OPTIONS}
-							optionValue="value"
-							optionTextValue="label"
-							value={{
-								label: "Custom",
-								value: getSetting("fontWeight"),
-							}}
-							onChange={(value) => {
-								if (!value) return;
-								updateSetting("fontWeight", value.value);
-							}}
-							itemComponent={(selectItemProps) => (
-								<MenuItem<typeof KSelect.Item>
-									as={KSelect.Item}
-									item={selectItemProps.item}
-								>
-									<KSelect.ItemLabel class="flex-1">
-										{localize(selectItemProps.item.rawValue.label)}
-									</KSelect.ItemLabel>
-									<KSelect.ItemIndicator class="ml-auto text-ed-accent">
-										<IconCapCircleCheck />
-									</KSelect.ItemIndicator>
-								</MenuItem>
-							)}
-						>
-							<KSelect.Trigger class={selectTriggerClass}>
-								<KSelect.Value<{
-									label: string;
-									value: number;
-								}> class="truncate">
-									{(state) =>
-										localize(
+						<Field name={localize("Font Weight")} inline>
+							<KSelect
+								options={TEXT_WEIGHT_OPTIONS}
+								optionValue="value"
+								optionTextValue="label"
+								value={{
+									label: "Custom",
+									value: getSetting("fontWeight"),
+								}}
+								onChange={(value) => {
+									if (!value) return;
+									updateSetting("fontWeight", value.value);
+								}}
+								itemComponent={(selectItemProps) => (
+									<MenuItem<typeof KSelect.Item>
+										as={KSelect.Item}
+										item={selectItemProps.item}
+									>
+										<KSelect.ItemLabel class="flex-1">
+											{localize(selectItemProps.item.rawValue.label)}
+										</KSelect.ItemLabel>
+										<KSelect.ItemIndicator class="ml-auto text-ed-accent">
+											<IconCapCircleCheck />
+										</KSelect.ItemIndicator>
+									</MenuItem>
+								)}
+							>
+								<KSelect.Trigger class={selectTriggerClass}>
+									<KSelect.Value<{
+										label: string;
+										value: number;
+									}> class="truncate">
+										{(state) =>
 											localize(
 												state.selectedOption()?.label ??
 													getTextWeightLabel(getSetting("fontWeight")),
-											),
-										)
-									}
-								</KSelect.Value>
-								<KSelect.Icon>
-									<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
-								</KSelect.Icon>
-							</KSelect.Trigger>
-							<KSelect.Portal>
-								<PopperContent<typeof KSelect.Content>
-									as={KSelect.Content}
-									class={cx(topSlideAnimateClasses, "z-50")}
-								>
-									<MenuItemList<typeof KSelect.Listbox>
-										class="overflow-y-auto max-h-40"
-										as={KSelect.Listbox}
-									/>
-								</PopperContent>
-							</KSelect.Portal>
-						</KSelect>
-					</Field>
-				</div>
+											)
+										}
+									</KSelect.Value>
+									<KSelect.Icon>
+										<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
+									</KSelect.Icon>
+								</KSelect.Trigger>
+								<KSelect.Portal>
+									<PopperContent<typeof KSelect.Content>
+										as={KSelect.Content}
+										class={cx(topSlideAnimateClasses, "z-50")}
+									>
+										<MenuItemList<typeof KSelect.Listbox>
+											class="overflow-y-auto max-h-40"
+											as={KSelect.Listbox}
+										/>
+									</PopperContent>
+								</KSelect.Portal>
+							</KSelect>
+						</Field>
 
-				<div class="w-full border-t border-ed-line" />
-
-				<Section name={localize("Animation")}>
-					<div class="flex flex-col gap-2">
 						<Field
 							name={localize("Fade Duration")}
 							inline
@@ -415,23 +480,9 @@ export function KeyboardTab(props: {
 							<Slider
 								value={[getSetting("fadeDuration") * 100]}
 								onChange={(v) => updateSetting("fadeDuration", v[0] / 100)}
-								minValue={0}
+								minValue={5}
 								maxValue={50}
 								step={1}
-							/>
-						</Field>
-
-						<Field
-							name={localize("Linger Duration")}
-							inline
-							value={`${(getSetting("lingerDuration") * 1000).toFixed(0)}ms`}
-						>
-							<Slider
-								value={[getSetting("lingerDuration") * 100]}
-								onChange={(v) => updateSetting("lingerDuration", v[0] / 100)}
-								minValue={0}
-								maxValue={300}
-								step={5}
 							/>
 						</Field>
 
@@ -448,15 +499,10 @@ export function KeyboardTab(props: {
 								step={10}
 							/>
 						</Field>
-					</div>
-				</Section>
 
-				<div class="w-full border-t border-ed-line" />
-
-				<Section name={localize("Behavior")}>
-					<div class="flex flex-col gap-2">
 						<Field name={localize("Show Modifier Keys")} inline>
 							<Toggle
+								size="sm"
 								checked={getSetting("showModifiers")}
 								onChange={(checked) => updateSetting("showModifiers", checked)}
 							/>
@@ -464,6 +510,7 @@ export function KeyboardTab(props: {
 
 						<Field name={localize("Show Special Keys")} inline>
 							<Toggle
+								size="sm"
 								checked={getSetting("showSpecialKeys")}
 								onChange={(checked) =>
 									updateSetting("showSpecialKeys", checked)
@@ -473,6 +520,7 @@ export function KeyboardTab(props: {
 
 						<Field name={localize("Uppercase")} inline>
 							<Toggle
+								size="sm"
 								checked={getSetting("uppercase")}
 								onChange={(checked) => updateSetting("uppercase", checked)}
 							/>
@@ -494,105 +542,109 @@ export function KeyboardTab(props: {
 
 				<Show when={selectedSegment()}>
 					{(seg) => (
-						<>
-							<div class="w-full border-t border-ed-line" />
-							<Section name={localize("Selected segment override")}>
-								<div class="flex flex-col gap-1">
-									<Subfield name={localize("Start Time")}>
-										<Input
-											type="number"
-											value={seg().start.toFixed(2)}
-											step="0.1"
-											min={0}
-											onChange={(e) =>
-												setProject(
-													"timeline",
-													"keyboardSegments",
-													selectedIndex(),
-													"start",
-													Number.parseFloat(e.target.value),
-												)
-											}
-										/>
-									</Subfield>
-									<Subfield name={localize("End Time")}>
-										<Input
-											type="number"
-											value={seg().end.toFixed(2)}
-											step="0.1"
-											min={seg().start}
-											onChange={(e) =>
-												setProject(
-													"timeline",
-													"keyboardSegments",
-													selectedIndex(),
-													"end",
-													Number.parseFloat(e.target.value),
-												)
-											}
-										/>
-									</Subfield>
-									<Subfield name={localize("Display Text")}>
-										<Input
-											type="text"
-											value={seg().displayText}
-											onChange={(e) =>
-												setProject(
-													"timeline",
-													"keyboardSegments",
-													selectedIndex(),
-													"displayText",
-													e.target.value,
-												)
-											}
-										/>
-									</Subfield>
-									<Subfield name={localize("Fade Duration Override")}>
-										<Slider
-											class="flex-1"
-											value={[
-												(seg().fadeDurationOverride ??
-													getSetting("fadeDuration")) * 100,
-											]}
-											onChange={(v) =>
-												setProject(
-													"timeline",
-													"keyboardSegments",
-													selectedIndex(),
-													"fadeDurationOverride",
-													v[0] / 100,
-												)
-											}
-											minValue={0}
-											maxValue={50}
-											step={1}
-										/>
-									</Subfield>
-									<Subfield name={localize("Uppercase")}>
-										<Toggle
-											checked={
-												seg().uppercaseOverride ?? getSetting("uppercase")
-											}
-											onChange={(checked) =>
-												setProject(
-													"timeline",
-													"keyboardSegments",
-													selectedIndex(),
-													"uppercaseOverride",
-													checked,
-												)
-											}
-										/>
-									</Subfield>
-								</div>
-							</Section>
-						</>
+						<Section name={localize("Selected segment override")}>
+							<div class="jk-ed-card flex flex-col gap-1.5 p-3.5">
+								<Subfield name={localize("Start Time")}>
+									<Input
+										type="number"
+										class="w-24"
+										value={seg().start.toFixed(2)}
+										step="0.1"
+										min={0}
+										onChange={(e) =>
+											setProject(
+												"timeline",
+												"keyboardSegments",
+												selectedIndex(),
+												"start",
+												Number.parseFloat(e.target.value),
+											)
+										}
+									/>
+								</Subfield>
+								<Subfield name={localize("End Time")}>
+									<Input
+										type="number"
+										class="w-24"
+										value={seg().end.toFixed(2)}
+										step="0.1"
+										min={seg().start}
+										onChange={(e) =>
+											setProject(
+												"timeline",
+												"keyboardSegments",
+												selectedIndex(),
+												"end",
+												Number.parseFloat(e.target.value),
+											)
+										}
+									/>
+								</Subfield>
+								<Subfield name={localize("Display Text")}>
+									<Input
+										type="text"
+										class="w-32"
+										value={seg().displayText}
+										onChange={(e) =>
+											setProject(
+												"timeline",
+												"keyboardSegments",
+												selectedIndex(),
+												"displayText",
+												e.target.value,
+											)
+										}
+									/>
+								</Subfield>
+								<Field
+									name={localize("Fade Duration Override")}
+									inline
+									value={`${((seg().fadeDurationOverride ?? getSetting("fadeDuration")) * 1000).toFixed(0)}ms`}
+								>
+									<Slider
+										value={[
+											(seg().fadeDurationOverride ??
+												getSetting("fadeDuration")) * 100,
+										]}
+										onChange={(v) =>
+											setProject(
+												"timeline",
+												"keyboardSegments",
+												selectedIndex(),
+												"fadeDurationOverride",
+												v[0] / 100,
+											)
+										}
+										minValue={5}
+										maxValue={50}
+										step={1}
+									/>
+								</Field>
+								<Subfield name={localize("Uppercase")}>
+									<Toggle
+										size="sm"
+										checked={seg().uppercaseOverride ?? getSetting("uppercase")}
+										onChange={(checked) =>
+											setProject(
+												"timeline",
+												"keyboardSegments",
+												selectedIndex(),
+												"uppercaseOverride",
+												checked,
+											)
+										}
+									/>
+								</Subfield>
+							</div>
+						</Section>
 					)}
 				</Show>
 
 				<Show when={!hasKeyboardSegments()}>
-					<div class="py-2 text-center text-ed-text-2">
-						<p class="text-[13px]">{localize("No keyboard segments yet.")}</p>
+					<div class="jk-ed-card p-3.5 text-center text-ed-text-2">
+						<p class="text-xs font-medium">
+							{localize("No keyboard segments yet.")}
+						</p>
 						<p class="mt-1 text-[11px] text-ed-text-3">
 							{localize(
 								'Click "Generate Keyboard Segments" to create segments from recorded keyboard presses.',

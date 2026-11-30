@@ -3043,6 +3043,9 @@ pub struct KeyboardSettings {
     pub show_modifiers: bool,
     pub show_special_keys: bool,
     pub uppercase: bool,
+    pub preset: String,
+    pub spring_curve: String,
+    pub max_width: u32,
 }
 
 impl Default for KeyboardSettings {
@@ -3050,18 +3053,21 @@ impl Default for KeyboardSettings {
         Self {
             enabled: false,
             font: "System Sans-Serif".to_string(),
-            size: 50,
-            color: "#FFFFFF".to_string(),
+            size: 45,
+            color: "#14171F".to_string(),
             background_color: "#000000".to_string(),
             background_opacity: 95,
             position: "bottom-center".to_string(),
-            font_weight: 400,
+            font_weight: 600,
             fade_duration: 0.15,
-            linger_duration: 0.8,
+            linger_duration: 3.0,
             grouping_threshold_ms: 500.0,
             show_modifiers: true,
             show_special_keys: true,
-            uppercase: false,
+            uppercase: true,
+            preset: "sapphire-glass".to_string(),
+            spring_curve: "bouncy".to_string(),
+            max_width: 600,
         }
     }
 }

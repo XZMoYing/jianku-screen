@@ -1962,5 +1962,20 @@
 	"密钥仅保存在本机配置中；生成时音频片段将直接发送至你配置的云端服务商接口。": "Keys stay stored locally; audio clips are sent directly to your configured provider during transcription.",
 	"正在调用云端模型识别…": "Transcribing via cloud API...",
 	"重新使用云端 API 生成字幕": "Regenerate Captions via Cloud API",
-	"使用云端 API 生成字幕": "Generate Captions via Cloud API"
+	"使用云端 API 生成字幕": "Generate Captions via Cloud API",
+	"按键质感预设": "Keycap Style Presets",
+	"柔雾液态玻璃": "Frosted Liquid Glass",
+	"PBT 客制化机械": "Custom PBT Mechanical",
+	"Mac 剪刀脚薄膜": "Mac Scissor Membrane",
+	"莱卡阳极石墨铝": "Leica Anodized Graphite",
+	"温润奶白 SA 球帽": "Cream SA Spherical",
+	"黑透烟熏透光轴": "Smoked Translucent RGB",
+	"动效与尺寸": "Motion & Dimensions",
+	"弹出非线性曲线": "Pop-in Spring Curve",
+	"干脆利落": "Crisp",
+	"自然回弹": "Balanced",
+	"Q弹果冻": "Bouncy",
+	"按键大小": "Keycap Size",
+	"显示区最大宽度": "Max Display Width",
+	"字体与行为": "Font & Behavior"
 }
