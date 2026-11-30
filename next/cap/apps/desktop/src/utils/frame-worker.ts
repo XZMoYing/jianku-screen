@@ -168,6 +168,12 @@ let lastRawFrameData: Uint8ClampedArray | null = null;
 let lastRawFrameWidth = 0;
 let lastRawFrameHeight = 0;
 let lastRawFrameStride = 0;
+let lastNv12FrameData: Uint8ClampedArray | null = null;
+let lastNv12Width = 0;
+let lastNv12Height = 0;
+let lastNv12YStride = 0;
+let lastNv12FullRange = false;
+let lastWebGpuFormat: "rgba" | "nv12" | null = null;
 
 let consumer: Consumer | null = null;
 let useSharedBuffer = false;
@@ -769,6 +775,18 @@ function renderLoop() {
 
 		if (frame.mode === "webgpu" && webgpuRenderer) {
 			if (frame.pixelFormat === "nv12") {
+				const frameLen = frame.data.byteLength;
+				if (frameLen > 0) {
+					if (!lastNv12FrameData || lastNv12FrameData.length < frameLen) {
+						lastNv12FrameData = new Uint8ClampedArray(frameLen);
+					}
+					lastNv12FrameData.set(frame.data);
+					lastNv12Width = frame.width;
+					lastNv12Height = frame.height;
+					lastNv12YStride = frame.yStride;
+					lastNv12FullRange = frame.fullRange;
+					lastWebGpuFormat = "nv12";
+				}
 				renderNv12FrameWebGPU(
 					webgpuRenderer,
 					frame.data,
@@ -787,6 +805,7 @@ function renderLoop() {
 					lastRawFrameWidth = frame.width;
 					lastRawFrameHeight = frame.height;
 					lastRawFrameStride = frame.strideBytes;
+					lastWebGpuFormat = "rgba";
 				}
 				renderFrameWebGPU(
 					webgpuRenderer,
@@ -888,6 +907,13 @@ function cleanup() {
 	lastRawFrameData = null;
 	lastRawFrameWidth = 0;
 	lastRawFrameHeight = 0;
+	lastRawFrameStride = 0;
+	lastNv12FrameData = null;
+	lastNv12Width = 0;
+	lastNv12Height = 0;
+	lastNv12YStride = 0;
+	lastNv12FullRange = false;
+	lastWebGpuFormat = null;
 	playbackStartTime = null;
 	playbackStartTargetTimeNs = null;
 	lastRenderedFrameNumber = -1;
@@ -1187,20 +1213,34 @@ self.onmessage = async (e: MessageEvent<IncomingMessage>) => {
 
 	if (e.data.type === "repaint") {
 		requestAnimationFrame(() => {
-			if (
-				renderMode === "webgpu" &&
-				webgpuRenderer &&
-				lastRawFrameData &&
-				lastRawFrameWidth > 0 &&
-				lastRawFrameHeight > 0
-			) {
-				renderFrameWebGPU(
-					webgpuRenderer,
-					lastRawFrameData,
-					lastRawFrameWidth,
-					lastRawFrameHeight,
-					lastRawFrameStride || lastRawFrameWidth * 4,
-				);
+			if (renderMode === "webgpu" && webgpuRenderer) {
+				if (
+					lastWebGpuFormat === "nv12" &&
+					lastNv12FrameData &&
+					lastNv12Width > 0 &&
+					lastNv12Height > 0
+				) {
+					renderNv12FrameWebGPU(
+						webgpuRenderer,
+						lastNv12FrameData,
+						lastNv12Width,
+						lastNv12Height,
+						lastNv12YStride,
+						lastNv12FullRange,
+					);
+				} else if (
+					lastRawFrameData &&
+					lastRawFrameWidth > 0 &&
+					lastRawFrameHeight > 0
+				) {
+					renderFrameWebGPU(
+						webgpuRenderer,
+						lastRawFrameData,
+						lastRawFrameWidth,
+						lastRawFrameHeight,
+						lastRawFrameStride || lastRawFrameWidth * 4,
+					);
+				}
 			} else if (renderMode === "canvas2d" && lastImageData && offscreenCtx) {
 				offscreenCtx.putImageData(lastImageData, 0, 0);
 			}

@@ -440,6 +440,9 @@ export function PlayerContent(props: {
 						optionTextValue={(option) => localize(previewQualityLabel(option))}
 						optionDisabled={(option) => !option.available}
 						value={previewResolutionOption()}
+						sameWidth={false}
+						placement="bottom-end"
+						gutter={6}
 						onChange={(option) => {
 							if (
 								option?.available &&
@@ -468,9 +471,9 @@ export function PlayerContent(props: {
 						<KSelect.Trigger
 							aria-label={localize("预览清晰度")}
 							title={`${localize(previewQualityLabel(previewResolutionOption()))} · ${previewResolutionOption().outputSize.x} × ${previewResolutionOption().outputSize.y}`}
-							class="jk-chip-btn flex flex-row gap-1.5 items-center px-2.5 h-7 min-w-20 max-w-40 rounded-lg text-[11.5px] font-mono text-ed-text-1 outline-hidden focus-visible:ring-2 focus-visible:ring-ed-accent"
+							class="jk-chip-btn flex flex-row gap-1.5 items-center justify-center px-2.5 h-7 min-w-20 max-w-40 rounded-lg text-[11.5px] font-mono leading-none text-ed-text-1 outline-hidden focus-visible:ring-2 focus-visible:ring-ed-accent"
 						>
-							<KSelect.Value<PreviewResolutionOption> class="flex-1 text-left truncate">
+							<KSelect.Value<PreviewResolutionOption> class="inline-flex items-center justify-center truncate leading-none">
 								{(state) => (
 									<MotionText
 										text={localize(previewQualityLabel(state.selectedOption()))}
@@ -481,7 +484,7 @@ export function PlayerContent(props: {
 								as={(iconProps) => (
 									<IconCapChevronDown
 										{...iconProps}
-										class="size-3.5 shrink-0"
+										class="size-3.5 shrink-0 text-ed-text-3 transition-transform duration-150 data-expanded:rotate-180"
 									/>
 								)}
 							/>
@@ -493,7 +496,7 @@ export function PlayerContent(props: {
 							>
 								<MenuItemList<typeof KSelect.Listbox>
 									as={KSelect.Listbox}
-									class="max-h-[min(420px,calc(100vh-140px))] space-y-0.5 overflow-y-auto"
+									class="max-h-[min(460px,calc(100vh-140px))] space-y-0.5 overflow-y-auto"
 								/>
 								<p class="border-t border-ed-line px-3 py-2 text-xs text-ed-text-3">
 									{localize("清晰度按短边标注，实际尺寸随画幅变化")}
@@ -624,7 +627,9 @@ export function PlayerContent(props: {
 							if (value != null) applyPreviewSpeed(value);
 						}}
 						disallowEmptySelection
+						sameWidth={false}
 						placement="top"
+						gutter={6}
 						itemComponent={(itemProps) => (
 							<MenuItem<typeof KSelect.Item>
 								as={KSelect.Item}
@@ -641,12 +646,12 @@ export function PlayerContent(props: {
 							<KSelect.Trigger
 								aria-label={localize("预览倍速")}
 								class={cx(
-									"jk-chip-btn flex h-7 min-w-[2.8rem] items-center justify-center rounded-lg px-2 font-mono text-[11.5px] font-medium tabular-nums",
+									"jk-chip-btn flex h-7 min-w-[2.8rem] items-center justify-center rounded-lg px-2 font-mono text-[11.5px] font-medium leading-none tabular-nums",
 									previewSpeed() !== 1 &&
 										"border-[var(--jk-primary)] text-[var(--jk-primary)]",
 								)}
 							>
-								<KSelect.Value<number>>
+								<KSelect.Value<number> class="inline-flex items-center justify-center leading-none">
 									{(state) => (
 										<MotionText
 											text={formatPreviewSpeed(state.selectedOption())}
@@ -658,6 +663,7 @@ export function PlayerContent(props: {
 						<KSelect.Portal>
 							<PopperContent<typeof KSelect.Content>
 								as={KSelect.Content}
+								data-side="top"
 								class={cx("z-50", topSlideAnimateClasses)}
 							>
 								<MenuItemList<typeof KSelect.Listbox>

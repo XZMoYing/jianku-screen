@@ -2153,54 +2153,81 @@
 	border-radius: var(--jk-radius-md);
 	border: 1px solid var(--jk-line-strong);
 	background: var(--jk-glass-hi);
-	backdrop-filter: blur(30px) saturate(195%);
-	-webkit-backdrop-filter: blur(30px) saturate(195%);
+	backdrop-filter: blur(28px) saturate(185%);
+	-webkit-backdrop-filter: blur(28px) saturate(185%);
 	box-shadow: var(--jk-pop-shadow);
-	transform-origin: top center;
+	transform-origin: var(
+		--kb-select-content-transform-origin,
+		var(
+			--kb-popover-content-transform-origin,
+			var(--kb-menu-content-transform-origin, top center)
+		)
+	);
+	will-change: transform, opacity;
 }
 :root .jk-menu-surface[data-expanded] {
-	animation:
-		jk-menu-arrive 220ms cubic-bezier(0.22, 1, 0.36, 1) both,
-		jk-menu-fade 170ms ease-out both;
+	animation: jk-menu-arrive 150ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 :root .jk-menu-surface[data-closed] {
 	pointer-events: none;
-	animation: jk-menu-leave 130ms cubic-bezier(0.4, 0, 1, 1) both;
+	animation: jk-menu-leave 110ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+:root .jk-menu-surface[data-side="top"][data-expanded] {
+	animation: jk-menu-arrive-top 150ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+:root .jk-menu-surface[data-side="top"][data-closed] {
+	pointer-events: none;
+	animation: jk-menu-leave-top 110ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 @keyframes jk-menu-arrive {
 	from {
-		transform: translateY(-4px) scale(0.985);
-	}
-	to {
-		transform: translateY(0) scale(1);
-	}
-}
-@keyframes jk-menu-fade {
-	from {
 		opacity: 0;
+		transform: translate3d(0, -3px, 0) scale(0.985);
 	}
 	to {
 		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
 	}
 }
 @keyframes jk-menu-leave {
 	from {
 		opacity: 1;
-		transform: translateY(0) scale(1);
+		transform: translate3d(0, 0, 0) scale(1);
 	}
 	to {
 		opacity: 0;
-		transform: translateY(-2px) scale(0.99);
+		transform: translate3d(0, -2px, 0) scale(0.99);
+	}
+}
+@keyframes jk-menu-arrive-top {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 3px, 0) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+@keyframes jk-menu-leave-top {
+	from {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translate3d(0, 2px, 0) scale(0.99);
 	}
 }
 :root .jk-motion-text {
 	position: relative;
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	max-width: 100%;
 	overflow: hidden;
-	padding: 1px 0;
-	line-height: 1.32;
-	vertical-align: bottom;
+	line-height: 1.25;
+	vertical-align: middle;
 	white-space: nowrap;
 }
 :root .jk-motion-text-size {
@@ -2212,6 +2239,7 @@
 	inset: 0;
 	display: inline-flex;
 	align-items: center;
+	justify-content: inherit;
 	pointer-events: none;
 }
 :root .jk-motion-glyph,

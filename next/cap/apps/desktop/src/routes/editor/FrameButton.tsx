@@ -262,12 +262,7 @@ function ScopedFrameButton() {
 				</span>
 			</EditorButton>
 			<KPopover.Portal>
-				<KPopover.Content
-					class={`jk-menu-surface ${cx(
-						"z-60 flex w-[min(19rem,calc(100vw-1.5rem))] flex-col max-h-[min(40rem,calc(100vh-5rem))] overflow-y-auto rounded-2xl bg-ed-card shadow-ed-pop outline-hidden",
-						"origin-[var(--kb-popover-content-transform-origin)] data-expanded:animate-in data-expanded:fade-in data-expanded:zoom-in-95 data-closed:animate-out data-closed:fade-out data-closed:zoom-out-95",
-					)}`}
-				>
+				<KPopover.Content class="jk-menu-surface z-60 flex w-[min(19rem,calc(100vw-1.5rem))] flex-col max-h-[min(40rem,calc(100vh-5rem))] overflow-y-auto rounded-2xl bg-ed-card shadow-ed-pop outline-hidden">
 					<FrameSettings />
 				</KPopover.Content>
 			</KPopover.Portal>

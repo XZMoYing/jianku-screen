@@ -60,7 +60,9 @@ function AspectRatioSelect() {
 						</MenuItem>
 					);
 				}}
+				sameWidth={false}
 				placement="bottom-start"
+				gutter={6}
 			>
 				<EditorButton<typeof KSelect.Trigger>
 					as={KSelect.Trigger}

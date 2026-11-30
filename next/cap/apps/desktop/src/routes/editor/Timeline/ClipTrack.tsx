@@ -544,7 +544,7 @@ function ClipSettingsControl(props: {
 			<Popover.Portal>
 				<Popover.Content
 					onMouseDown={(event) => event.stopPropagation()}
-					class="jk-menu-surface z-50 flex w-[300px] max-w-[calc(100vw-16px)] flex-col gap-2 rounded-xl bg-ed-card p-1.5 text-ed-text-1 shadow-ed-pop outline-hidden animate-in fade-in zoom-in-95 duration-100"
+					class="jk-menu-surface z-50 flex w-[300px] max-w-[calc(100vw-16px)] flex-col gap-2 rounded-xl bg-ed-card p-1.5 text-ed-text-1 shadow-ed-pop outline-hidden"
 				>
 					<div class="flex items-center gap-2 px-2 pt-1">
 						<span class="min-w-0 flex-1 truncate text-[12px] font-medium text-ed-text-1">

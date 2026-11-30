@@ -22,6 +22,7 @@ export default function CaptureStage(props: {
 	const ratio = () => props.style?.config.aspectRatio;
 	let disposed = false;
 	let starting = false;
+	let rescheduleNeeded = false;
 	let socket: WebSocket | undefined;
 	let worker: Worker | undefined;
 	let pending: ArrayBuffer | undefined;
@@ -39,9 +40,17 @@ export default function CaptureStage(props: {
 		available = false;
 		worker.postMessage({ type: "frame", buffer }, [buffer]);
 	};
+	const requestRepaint = () => {
+		if (disposed || !ready() || playing()) return;
+		worker?.postMessage({ type: "repaint" });
+	};
 	const schedule = async () => {
 		const value = config();
-		if (!value || disposed || starting) return;
+		if (!value || disposed) return;
+		if (starting) {
+			rescheduleNeeded = true;
+			return;
+		}
 		try {
 			if (connected()) {
 				await commands.updateCapturePreview(value, playing() && visible());
@@ -78,6 +87,10 @@ export default function CaptureStage(props: {
 			if (!disposed) setError(String(e));
 		} finally {
 			starting = false;
+			if (rescheduleNeeded && !disposed) {
+				rescheduleNeeded = false;
+				void schedule();
+			}
 		}
 	};
 	createEffect(() => {
@@ -139,27 +152,51 @@ export default function CaptureStage(props: {
 		const visibility = () => {
 			const isVisible = document.visibilityState === "visible";
 			setVisible(isVisible);
-			if (isVisible && ready() && !playing()) {
-				requestAnimationFrame(() => {
-					if (!disposed) worker?.postMessage({ type: "repaint" });
-				});
+			if (isVisible) {
+				requestAnimationFrame(() => requestRepaint());
 			}
 		};
+		const onWindowReveal = () => {
+			requestAnimationFrame(() => requestRepaint());
+		};
 		document.addEventListener("visibilitychange", visibility);
+		window.addEventListener("focus", onWindowReveal);
+		window.addEventListener("pageshow", onWindowReveal);
 		let repaintTimer: ReturnType<typeof setTimeout> | undefined;
-		const resizeObserver = new ResizeObserver(() => {
+		let settleTimer: ReturnType<typeof setTimeout> | undefined;
+		const scheduleLayoutRepaint = () => {
 			if (!ready() || playing() || disposed) return;
+			requestAnimationFrame(() => requestRepaint());
 			if (repaintTimer) clearTimeout(repaintTimer);
+			if (settleTimer) clearTimeout(settleTimer);
 			repaintTimer = setTimeout(() => {
 				repaintTimer = undefined;
-				if (!disposed && !playing()) worker?.postMessage({ type: "repaint" });
-			}, 90);
-		});
-		if (stageRef) resizeObserver.observe(stageRef);
+				requestRepaint();
+			}, 120);
+			settleTimer = setTimeout(() => {
+				settleTimer = undefined;
+				requestRepaint();
+			}, 420);
+		};
+		const resizeObserver = new ResizeObserver(scheduleLayoutRepaint);
+		if (stageRef) {
+			resizeObserver.observe(stageRef);
+			stageRef.addEventListener("transitionend", scheduleLayoutRepaint);
+		}
+		const keepAliveTimer = setInterval(() => {
+			if (visible() && ready() && !playing() && !disposed) {
+				worker?.postMessage({ type: "repaint" });
+			}
+		}, 1500);
 		onCleanup(() => {
 			if (repaintTimer) clearTimeout(repaintTimer);
+			if (settleTimer) clearTimeout(settleTimer);
+			clearInterval(keepAliveTimer);
 			resizeObserver.disconnect();
+			stageRef?.removeEventListener("transitionend", scheduleLayoutRepaint);
 			document.removeEventListener("visibilitychange", visibility);
+			window.removeEventListener("focus", onWindowReveal);
+			window.removeEventListener("pageshow", onWindowReveal);
 		});
 	});
 	createEffect(() => {

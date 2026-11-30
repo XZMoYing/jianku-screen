@@ -571,13 +571,13 @@ export function EditorButton<T extends ValidComponent = "button">(
 export const dropdownContainerClasses =
 	"jk-menu-surface z-60 flex flex-col rounded-xl bg-ed-card shadow-ed-pop overflow-y-hidden outline-hidden";
 
-export const topLeftAnimateClasses = "origin-top-left";
+export const topLeftAnimateClasses = "";
 
-export const topCenterAnimateClasses = "origin-top-center";
+export const topCenterAnimateClasses = "";
 
-export const topRightAnimateClasses = "origin-top-right";
+export const topRightAnimateClasses = "";
 
-export const topSlideAnimateClasses = "origin-top-center";
+export const topSlideAnimateClasses = "";
 
 export function ComingSoonTooltip(
 	props: ComponentProps<typeof KTooltip> & { as?: ValidComponent },
