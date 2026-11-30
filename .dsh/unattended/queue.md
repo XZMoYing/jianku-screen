@@ -1,5 +1,7 @@
 # 2026-10-27：完整中文与跨平台无人值守队列
 
+2026-11-30 alpha.119（`2026.119.0`，冻结 `403e68a`，标签 `next-v0.2.0-alpha.119-candidate`）已由 `JiankuLocalSign` 固定签名安装并后台启动，alpha.118 保留为回滚（`/Applications/.jianku-next-update-LeLszM/previous.app`）。本版完成常驻可拖拽左侧栏（内置素材/书签切换、右栏同款胶囊折展动效与 `<MotionText>`）、修复全局 Tooltip 浅底白字对比度问题、去除弹出菜单双动画抖动、修复预览清晰度菜单截断、为缩放锁定横幅与元素标签补齐出现/消失过渡、`快捷键显示`→`键盘操作显示`，并新增云端字幕 API（豆包 Flash / 通义千问 `qwen3-asr-flash` / OpenAI 兼容）。另在 `ui-drafts-2026-11/keycap-presets-lab.html` 交付 6 套仿真键盘按键交互设计稿待用户确认后合入。Biome 0 错误、样式卫生 4/4、本地化占位符 0 错配、`tsc` 0 错误、`editor-layout` 7/7、DOM 357/357、Rust `cloud_asr` 4/4 + `general_settings` 12/12 与严格验签/六二进制一致全部通过。证据 `next/verification/2026-11-30-alpha119-leftbar-popovers-cloud-asr/`。
+
 2026-11-28 alpha.118（`2026.118.0`，冻结 `ee7c9e7`，标签 `next-v0.2.0-alpha.118-candidate`）已由 `JiankuLocalSign` 固定签名安装并后台启动，alpha.117 保留为回滚（`/Applications/.jianku-next-update-5DL6MT/previous.app`）。本版统一剪辑面板与声音面板 Leica 视觉原语（`.jk-ed-card` / `.jk-ed-icon-tile` / `.jk-ed-seg` / `.jk-ed-tile` / `.jk-ed-nudge`）：重构声音面板分区与三张人声增强卡、修复降噪描述与声道未汉化、统一 EQ 滑块与同步偏移及音频素材库、替换片段属性手写假开关、统一素材侧栏/转场/形状/图片/文字/遮罩/3D 面板并清零遮罩旧蓝色。Biome 0 错误、样式卫生 4/4、本地化占位符 0 错配、`tsc` 0 错误、DOM 357/357 与严格验签/六二进制一致全部通过。证据 `next/verification/2026-11-28-alpha118-editor-ui-unification/`。
 
 2026-11-27 alpha.117（`2026.117.0`，冻结 `7e061c0`）已签名、归档、安装并启动，alpha.114 为回滚。剪辑逻辑与面板同包交付，合成工程验证片尾删除及末帧预览、跨轨分割及一步撤销、保存重开、选中转场的右侧类型和时长修改、移除，以及 45 帧成片。素材命令、属性切页与布局的 DOM 测试 357 项，前端逻辑 512 项，工程模型 216 项。证据见 `next/verification/2026-11-27-editor-workspace/`。
