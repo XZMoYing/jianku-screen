@@ -167,7 +167,7 @@ const INSPECTOR_TAB_META: Record<string, { title: string; sub: string }> = {
 	camera: { title: "摄像头画中画", sub: "独立分轨，录后可任意移位" },
 	audio: { title: "声音与增强", sub: "麦克风与系统声音独立增益" },
 	cursor: { title: "光标与点击", sub: "矢量重绘、平滑与点击涟漪" },
-	keyboard: { title: "快捷键显示", sub: "自动识别组合键并轻盈浮现" },
+	keyboard: { title: "键盘操作显示", sub: "实时呈现按键敲击与组合键操作" },
 	captions: { title: "智能字幕", sub: "离线转写与 SRT / VTT 导出" },
 	hotkeys: { title: "快捷键", sub: "录制与编辑快捷操作" },
 };

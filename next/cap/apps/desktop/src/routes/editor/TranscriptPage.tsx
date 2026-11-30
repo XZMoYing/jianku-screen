@@ -939,10 +939,10 @@ function TranscriptWord(props: {
 					{props.word.text}
 					<Show when={showTip()}>
 						<span
-							class="absolute left-1/2 -translate-x-1/2 top-full mt-1 flex items-center gap-2 whitespace-nowrap border border-gray-3 bg-gray-12 rounded-lg shadow-lg animate-in fade-in slide-in-from-top-1 duration-100 z-50 px-2 py-1.5"
+							class="jk-menu-surface absolute left-1/2 -translate-x-1/2 top-full mt-1 flex items-center gap-2 whitespace-nowrap rounded-lg z-50 px-2 py-1.5 text-ed-text-1"
 							style={{ "pointer-events": props.isSelected ? "auto" : "none" }}
 						>
-							<span class="text-xs tabular-nums text-gray-1">
+							<span class="font-mono text-xs tabular-nums text-ed-text-1">
 								{formatTimePrecise(props.word.start)}
 							</span>
 							<Show when={props.isSelected}>

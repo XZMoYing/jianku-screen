@@ -41,19 +41,19 @@ export default function Tooltip(props: Props) {
 			<KTooltip.Portal>
 				<KTooltip.Content
 					onEscapeKeyDown={markTooltipEscape}
-					class="z-50 px-1.5 flex items-center py-1 text-xs border border-gray-3 bg-gray-12 text-gray-1 rounded-md shadow-lg duration-100 animate-in fade-in slide-in-from-top-1 min-w-6 gap-1.5 text-center"
+					class="jk-menu-surface z-50 px-2.5 flex items-center py-1.5 text-xs font-medium text-ed-text-1 rounded-lg min-w-6 gap-1.5 text-center"
 				>
 					<span>{props.content}</span>
 					{props.kbd && props.kbd.length > 0 && (
-						<div class="space-x-1">
+						<div class="flex items-center gap-1">
 							{props.kbd?.map((kbd) => (
-								<kbd class="py-0.5 px-[5px] text-[10px] rounded-md text-gray-12 bg-gray-1">
+								<kbd class="py-0.5 px-[5px] font-mono text-[10px] font-semibold rounded-[5px] border border-ed-line bg-ed-ctl text-ed-text-1">
 									{kbdSymbolModifier(kbd, os)}
 								</kbd>
 							))}
 						</div>
 					)}
-					<KTooltip.Arrow size={16} />
+					<KTooltip.Arrow size={14} />
 				</KTooltip.Content>
 			</KTooltip.Portal>
 		</KTooltip>

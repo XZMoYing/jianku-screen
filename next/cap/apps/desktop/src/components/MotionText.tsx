@@ -31,7 +31,7 @@ export function MotionText(props: { text: string; class?: string }) {
 			to === from ||
 			!root ||
 			document.visibilityState !== "visible" ||
-			window.matchMedia("(prefers-reduced-motion: reduce)").matches
+			window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
 		)
 			return;
 		setOutgoing(from);
@@ -125,11 +125,11 @@ export function MotionText(props: { text: string; class?: string }) {
 		),
 	);
 	onMount(() => {
-		const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-		reduced.addEventListener("change", clear);
+		const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+		reduced?.addEventListener("change", clear);
 		document.addEventListener("visibilitychange", clear);
 		onCleanup(() => {
-			reduced.removeEventListener("change", clear);
+			reduced?.removeEventListener("change", clear);
 			document.removeEventListener("visibilitychange", clear);
 		});
 	});

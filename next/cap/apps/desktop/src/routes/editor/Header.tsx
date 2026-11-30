@@ -19,7 +19,6 @@ import CaptionControlsWindows11 from "~/components/titlebar/controls/CaptionCont
 import { trackEvent } from "~/utils/analytics";
 import { t as localize } from "~/utils/i18n";
 import { commands } from "~/utils/tauri";
-import { BookmarksButton } from "./BookmarksButton";
 import { useEditorContext } from "./context";
 import type { TitleSaveRegistration } from "./editor-title-save-bridge";
 import OrganizationDropdown from "./OrganizationDropdown";
@@ -85,11 +84,6 @@ export function Header(props: {
 	const isTranscriptOpen = createMemo(() => {
 		const d = dialog();
 		return "type" in d && d.type === "transcript" && d.open;
-	});
-
-	const isClipsOpen = createMemo(() => {
-		const d = dialog();
-		return "type" in d && d.type === "clips" && d.open;
 	});
 
 	const [titleReadOnly, setTitleReadOnly] = createSignal(false);
@@ -200,23 +194,6 @@ export function Header(props: {
 				/>
 				<OrganizationDropdown />
 				<PresetsDropdown />
-				<BookmarksButton disabled={props.disabled} />
-				<EditorButton
-					title={localize("素材与片段")}
-					aria-label={localize("素材与片段")}
-					aria-expanded={isClipsOpen()}
-					class={cx(isClipsOpen() && "bg-ed-ctl-hover text-ed-text-1")}
-					leftIcon={<IconCapClapperboard />}
-					onClick={() => {
-						if (isClipsOpen()) {
-							setDialog((d) => ({ ...d, open: false }));
-						} else {
-							setDialog({ type: "clips", open: true });
-						}
-					}}
-				>
-					<span class="max-[1200px]:hidden">{localize("素材")}</span>
-				</EditorButton>
 				<Show when={hasTranscript()}>
 					<EditorButton
 						title={

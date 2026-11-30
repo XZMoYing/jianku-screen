@@ -571,17 +571,13 @@ export function EditorButton<T extends ValidComponent = "button">(
 export const dropdownContainerClasses =
 	"jk-menu-surface z-60 flex flex-col rounded-xl bg-ed-card shadow-ed-pop overflow-y-hidden outline-hidden";
 
-export const topLeftAnimateClasses =
-	"data-expanded:animate-in data-expanded:fade-in data-expanded:zoom-in-95 data-closed:animate-out data-closed:fade-out data-closed:zoom-out-95 origin-top-left";
+export const topLeftAnimateClasses = "origin-top-left";
 
-export const topCenterAnimateClasses =
-	"data-expanded:animate-in data-expanded:fade-in data-expanded:zoom-in-95 data-closed:animate-out data-closed:fade-out data-closed:zoom-out-95 origin-top-center";
+export const topCenterAnimateClasses = "origin-top-center";
 
-export const topRightAnimateClasses =
-	"data-expanded:animate-in data-expanded:fade-in data-expanded:zoom-in-95 data-closed:animate-out data-closed:fade-out data-closed:zoom-out-95 origin-top-right";
+export const topRightAnimateClasses = "origin-top-right";
 
-export const topSlideAnimateClasses =
-	"data-expanded:animate-in data-expanded:fade-in data-expanded:slide-in-from-top-1 data-closed:animate-out data-closed:fade-out data-closed:slide-out-to-top-1 origin-top-center";
+export const topSlideAnimateClasses = "origin-top-center";
 
 export function ComingSoonTooltip(
 	props: ComponentProps<typeof KTooltip> & { as?: ValidComponent },
@@ -593,7 +589,7 @@ export function ComingSoonTooltip(
 				{trigger.children}
 			</KTooltip.Trigger>
 			<KTooltip.Portal>
-				<KTooltip.Content class="p-2 font-medium bg-gray-12 text-gray-1 data-expanded:animate-in data-expanded:slide-in-from-bottom-1 data-expanded:fade-in data-closed:animate-out data-closed:slide-out-to-bottom-1 data-closed:fade-out rounded-lg text-xs z-1000">
+				<KTooltip.Content class="jk-menu-surface px-2.5 py-1.5 font-medium text-ed-text-1 rounded-lg text-xs z-1000">
 					{localize("Coming Soon")}
 				</KTooltip.Content>
 			</KTooltip.Portal>

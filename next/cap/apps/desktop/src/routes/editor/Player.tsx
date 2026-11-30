@@ -493,7 +493,7 @@ export function PlayerContent(props: {
 							>
 								<MenuItemList<typeof KSelect.Listbox>
 									as={KSelect.Listbox}
-									class="max-h-80 overflow-y-auto"
+									class="max-h-[min(420px,calc(100vh-140px))] space-y-0.5 overflow-y-auto"
 								/>
 								<p class="border-t border-ed-line px-3 py-2 text-xs text-ed-text-3">
 									{localize("清晰度按短边标注，实际尺寸随画幅变化")}

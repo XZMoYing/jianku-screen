@@ -1,6 +1,7 @@
 export const DEFAULT_TIMELINE_HEIGHT = 260;
+export const DEFAULT_MATERIALS_WIDTH = 280;
 const EDITOR_PANEL_GUTTERS = 32;
-const MATERIALS_PANEL_GAP = 8;
+const MATERIALS_PANEL_GAP = 12;
 const MIN_DOCKED_PREVIEW_WIDTH = 640;
 
 export function editorVerticalLayout(available: number, preferred: number) {
@@ -30,17 +31,36 @@ export function editorInspectorWidth(
 	);
 }
 
+export function editorMaterialsWidth(
+	available: number,
+	preferred: number,
+	inspectorWidth: number,
+	minimumPreviewWidth = 280,
+) {
+	const width = Math.max(
+		0,
+		available - EDITOR_PANEL_GUTTERS - inspectorWidth - MATERIALS_PANEL_GAP,
+	);
+	const minimum = Math.min(236, Math.max(180, width * 0.45));
+	const maximum = Math.max(minimum, Math.min(420, width - minimumPreviewWidth));
+	return Math.round(
+		Math.min(
+			maximum,
+			Math.max(
+				minimum,
+				Number.isFinite(preferred) ? preferred : DEFAULT_MATERIALS_WIDTH,
+			),
+		),
+	);
+}
+
 export function editorMaterialsDocked(
 	available: number,
 	materialsWidth: number,
 	inspectorWidth: number,
 ) {
 	return (
-		available -
-			materialsWidth -
-			MATERIALS_PANEL_GAP -
-			inspectorWidth -
-			EDITOR_PANEL_GUTTERS >=
+		available - materialsWidth - 8 - inspectorWidth - EDITOR_PANEL_GUTTERS >=
 		MIN_DOCKED_PREVIEW_WIDTH
 	);
 }

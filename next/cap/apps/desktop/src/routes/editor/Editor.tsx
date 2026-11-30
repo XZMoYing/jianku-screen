@@ -58,9 +58,10 @@ import {
 import { EditorErrorScreen } from "./EditorErrorScreen";
 import { registerEditorResource } from "./editor-fallback-diagnostics";
 import {
+	DEFAULT_MATERIALS_WIDTH,
 	DEFAULT_TIMELINE_HEIGHT,
 	editorInspectorWidth,
-	editorMaterialsDocked,
+	editorMaterialsWidth,
 	editorVerticalLayout,
 } from "./editor-layout";
 import { EditorSkeleton } from "./editor-skeleton";
@@ -105,24 +106,6 @@ const DEFAULT_TIMELINE_CONTENT_HEIGHT = 124;
 // Vertical gutter between the player row and the timeline card, plus the
 // gutter below the timeline card; both live inside the measured layout box.
 const LAYOUT_GUTTERS = 16;
-
-const scheduleIdleWork = (callback: () => void) => {
-	const win = window as Window & {
-		requestIdleCallback?: (
-			callback: () => void,
-			options?: { timeout: number },
-		) => number;
-		cancelIdleCallback?: (handle: number) => void;
-	};
-
-	if (win.requestIdleCallback) {
-		const handle = win.requestIdleCallback(callback, { timeout: 1_000 });
-		return () => win.cancelIdleCallback?.(handle);
-	}
-
-	const handle = window.setTimeout(callback, 250);
-	return () => window.clearTimeout(handle);
-};
 
 function getEditorErrorMessage(error: unknown) {
 	return error instanceof Error ? error.message : String(error);
@@ -502,22 +485,6 @@ function Inner(props: {
 		return "type" in d && d.type === "transcript" && d.open;
 	};
 
-	const isClipsMode = () => {
-		const d = dialog();
-		return "type" in d && d.type === "clips" && d.open;
-	};
-
-	const [clipsSidebarMounted, setClipsSidebarMounted] = createSignal(false);
-
-	createEffect(() => {
-		if (isClipsMode()) setClipsSidebarMounted(true);
-	});
-
-	onMount(() => {
-		const cancel = scheduleIdleWork(() => setClipsSidebarMounted(true));
-		onCleanup(cancel);
-	});
-
 	const isCropMode = () => {
 		const d = dialog();
 		return "type" in d && d.type === "crop" && d.open;
@@ -879,18 +846,49 @@ function Inner(props: {
 		createSignal(352),
 		{ name: "editor-inspector-width" },
 	);
+	const [preferredMaterialsWidth, setPreferredMaterialsWidth] = makePersisted(
+		createSignal(DEFAULT_MATERIALS_WIDTH),
+		{ name: "editor-materials-width" },
+	);
 	const [splitContainerRef, setSplitContainerRef] =
 		createSignal<HTMLDivElement>();
 
 	const splitBounds = createElementBounds(splitContainerRef);
 	const workspaceWidth = () => splitBounds.width ?? 1275;
-	const materialsWidth = () =>
-		Math.min(280, Math.max(224, workspaceWidth() - 32));
 	const clampInspectorWidth = (preferred: number) =>
 		editorInspectorWidth(workspaceWidth(), preferred);
 	const inspectorWidth = () => clampInspectorWidth(preferredInspectorWidth());
-	const materialsDocked = () =>
-		editorMaterialsDocked(workspaceWidth(), materialsWidth(), inspectorWidth());
+	const clampMaterialsWidth = (preferred: number) =>
+		editorMaterialsWidth(workspaceWidth(), preferred, inspectorWidth());
+	const materialsWidth = () => clampMaterialsWidth(preferredMaterialsWidth());
+	let endMaterialsResize: (() => void) | undefined;
+	onCleanup(() => endMaterialsResize?.());
+	const [isResizingMaterials, setIsResizingMaterials] = createSignal(false);
+	const handleMaterialsResizeStart = (event: PointerEvent) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		endMaterialsResize?.();
+		setIsResizingMaterials(true);
+		const start = event.clientX;
+		const width = materialsWidth();
+		const handleMove = (move: PointerEvent) =>
+			setPreferredMaterialsWidth(
+				clampMaterialsWidth(width + move.clientX - start),
+			);
+		const finish = () => {
+			setIsResizingMaterials(false);
+			window.removeEventListener("pointermove", handleMove);
+			window.removeEventListener("pointerup", finish);
+			window.removeEventListener("pointercancel", finish);
+			window.removeEventListener("blur", finish);
+			endMaterialsResize = undefined;
+		};
+		endMaterialsResize = finish;
+		window.addEventListener("pointermove", handleMove);
+		window.addEventListener("pointerup", finish);
+		window.addEventListener("pointercancel", finish);
+		window.addEventListener("blur", finish);
+	};
 	let endInspectorResize: (() => void) | undefined;
 	onCleanup(() => endInspectorResize?.());
 	const [isResizingInspector, setIsResizingInspector] = createSignal(false);
@@ -1023,7 +1021,10 @@ function Inner(props: {
 						ref={setLayoutRef}
 						class="jk-editor-body flex overflow-hidden flex-col flex-1 gap-2 pb-2 min-h-0"
 						data-resizing={
-							isResizingInspector() || isResizingSplit() || isResizingTimeline()
+							isResizingMaterials() ||
+							isResizingInspector() ||
+							isResizingSplit() ||
+							isResizingTimeline()
 								? "true"
 								: undefined
 						}
@@ -1035,24 +1036,41 @@ function Inner(props: {
 								"min-height": `${layoutLimits().minPlayerHeight}px`,
 							}}
 						>
-							<Show when={clipsSidebarMounted()}>
+							<Show when={!isTranscriptMode()}>
 								<div
-									class="jk-preview-chrome min-h-0 shrink-0"
-									classList={{
-										flex: isClipsMode(),
-										hidden: !isClipsMode(),
-										"mr-2": materialsDocked(),
-										"absolute inset-y-2.5 left-2.5 z-70 shadow-ed-pop rounded-3xl":
-											!materialsDocked(),
-									}}
+									class="jk-preview-chrome flex min-h-0 min-w-0 flex-none overflow-hidden"
 									style={{ width: `${materialsWidth()}px` }}
-									inert={!isClipsMode() || previewFullscreen()}
+									inert={previewFullscreen()}
 								>
 									<Suspense>
-										<ClipsSidebar
-											active={isClipsMode() && !previewFullscreen()}
-										/>
+										<ClipsSidebar active={!previewFullscreen()} />
 									</Suspense>
+								</div>
+								<div
+									class="jk-inspector-divider jk-preview-chrome"
+									inert={previewFullscreen()}
+									role="separator"
+									aria-label={localize("调整素材栏和预览区宽度")}
+									aria-orientation="vertical"
+									tabIndex={0}
+									aria-valuenow={materialsWidth()}
+									onPointerDown={handleMaterialsResizeStart}
+									onDblClick={() =>
+										setPreferredMaterialsWidth(DEFAULT_MATERIALS_WIDTH)
+									}
+									onKeyDown={(event) => {
+										if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+											return;
+										event.preventDefault();
+										setPreferredMaterialsWidth(
+											clampMaterialsWidth(
+												materialsWidth() +
+													(event.key === "ArrowRight" ? 16 : -16),
+											),
+										);
+									}}
+								>
+									<span />
 								</div>
 							</Show>
 							<div

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+	DEFAULT_MATERIALS_WIDTH,
 	DEFAULT_TIMELINE_HEIGHT,
 	editorInspectorWidth,
 	editorMaterialsDocked,
+	editorMaterialsWidth,
 	editorVerticalLayout,
 } from "./editor-layout";
 
@@ -59,5 +61,14 @@ describe("editor inspector split", () => {
 		expect(editorInspectorWidth(1600, 480)).toBe(480);
 		expect(editorInspectorWidth(620, 480)).toBe(308);
 		expect(editorInspectorWidth(1600, 480)).toBe(480);
+	});
+});
+
+describe("editor materials split", () => {
+	it("clamps draggable materials width while keeping preview usable", () => {
+		expect(editorMaterialsWidth(1440, DEFAULT_MATERIALS_WIDTH, 352)).toBe(280);
+		expect(editorMaterialsWidth(1440, 120, 352)).toBe(236);
+		expect(editorMaterialsWidth(1440, 600, 352)).toBe(420);
+		expect(editorMaterialsWidth(1100, 420, 352)).toBeLessThanOrEqual(420);
 	});
 });

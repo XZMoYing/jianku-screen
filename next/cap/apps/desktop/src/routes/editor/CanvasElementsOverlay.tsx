@@ -904,44 +904,58 @@ function ElementBox(props: {
 			onMouseLeave={() => setHovered(false)}
 		>
 			<div
-				class="absolute inset-0 border-2 transition-colors rounded-md"
+				class="absolute inset-0 border-2 transition-colors duration-200 rounded-md"
 				classList={{
-					"border-blue-9": props.selected,
-					"border-blue-6": !props.selected && hovered(),
+					"border-ed-accent": props.selected,
+					"border-ed-accent/55": !props.selected && hovered(),
 					"border-transparent": !props.selected && !hovered(),
 					"cursor-move": props.draggable,
 					"cursor-default": !props.draggable,
 				}}
 			/>
-			<Show when={props.selected || hovered()}>
-				<div
-					class="absolute flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white bg-blue-9 rounded pointer-events-none select-none"
-					style={labelStyle()}
-				>
-					{props.label}
-					<Show when={props.locked}>
-						<IconLucideLock class="size-2.5" />
-					</Show>
-				</div>
-			</Show>
-			<Show when={props.selected || hovered() ? props.locked : null}>
-				{(locked) => (
-					<div
-						class="absolute z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-black/80 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-md pointer-events-auto select-none"
-						style={lockedBannerStyle()}
-						onMouseDown={(e) => e.stopPropagation()}
-					>
-						<IconLucideLock class="size-3 shrink-0 opacity-80" />
-						<span>{locked().message}</span>
-						<button
-							type="button"
-							class="rounded-md bg-white/15 px-2 py-0.5 font-semibold transition-colors hover:bg-white/25 active:bg-white/30"
-							onClick={locked().onAction}
+			<div
+				aria-hidden={!(props.selected || hovered())}
+				class="absolute flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white bg-ed-accent rounded pointer-events-none select-none transition-[opacity,transform] duration-200 ease-out"
+				classList={{
+					"opacity-100 translate-y-0 scale-100": props.selected || hovered(),
+					"opacity-0 -translate-y-1 scale-95": !(props.selected || hovered()),
+				}}
+				style={labelStyle()}
+			>
+				{props.label}
+				<Show when={props.locked}>
+					<IconLucideLock class="size-2.5" />
+				</Show>
+			</div>
+			<Show when={props.locked}>
+				{(locked) => {
+					const visible = () => props.selected || hovered();
+					return (
+						<div
+							aria-hidden={!visible()}
+							class="absolute z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-black/82 backdrop-blur-md border border-white/12 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-lg select-none transition-[opacity,transform] duration-200 ease-out"
+							classList={{
+								"opacity-100 translate-y-0 scale-100 pointer-events-auto":
+									visible(),
+								"opacity-0 -translate-y-1.5 scale-95 pointer-events-none":
+									!visible(),
+							}}
+							style={lockedBannerStyle()}
+							onMouseDown={(e) => e.stopPropagation()}
 						>
-							{locked().actionLabel}
-						</button>
-					</div>
-				)}
+							<IconLucideLock class="size-3 shrink-0 opacity-80" />
+							<span>{locked().message}</span>
+							<button
+								type="button"
+								tabIndex={visible() ? 0 : -1}
+								class="rounded-md bg-white/15 px-2 py-0.5 font-semibold transition-colors hover:bg-white/25 active:bg-white/30"
+								onClick={locked().onAction}
+							>
+								{locked().actionLabel}
+							</button>
+						</div>
+					);
+				}}
 			</Show>
 			<Show when={showHandles()}>
 				<For each={corners()}>

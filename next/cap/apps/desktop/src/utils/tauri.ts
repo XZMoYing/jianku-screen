@@ -573,6 +573,9 @@ async countRecordingsToMigrate() : Promise<number> {
 async migrateRecordingsToCurrentDir() : Promise<RecordingsMigrationSummary> {
     return await TAURI_INVOKE("migrate_recordings_to_current_dir");
 },
+async exportRecordingProjects(projectPaths: string[], destinationDir: string) : Promise<BatchExportProjectsResult> {
+    return await TAURI_INVOKE("export_recording_projects", { projectPaths, destinationDir });
+},
 async setCameraPreviewState(state: CameraPreviewState) : Promise<null> {
     return await TAURI_INVOKE("set_camera_preview_state", { state });
 },
@@ -599,6 +602,9 @@ async saveModelFile(path: string, data: number[]) : Promise<null> {
 },
 async transcribeAudio(videoPath: string, modelPath: string, language: string, engine: TranscriptionEngine) : Promise<CaptionData> {
     return await TAURI_INVOKE("transcribe_audio", { videoPath, modelPath, language, engine });
+},
+async transcribeAudioCloud(videoPath: string, request: CloudAsrRequest) : Promise<CaptionData> {
+    return await TAURI_INVOKE("transcribe_audio_cloud", { videoPath, request });
 },
 async saveCaptions(videoId: string, captions: CaptionData) : Promise<null> {
     return await TAURI_INVOKE("save_captions", { videoId, captions });
@@ -869,6 +875,7 @@ frame: FrameConfiguration | null;
 notch: NotchConfiguration | null }
 export type BackgroundMaterial = { id: string; name: string; path: string; animated: boolean }
 export type BackgroundSource = { type: "wallpaper"; path: string | null } | { type: "image"; path: string | null } | { type: "color"; value: [number, number, number]; alpha?: number } | { type: "gradient"; from: [number, number, number]; to: [number, number, number]; angle?: number; noise_intensity?: number | null; noise_scale?: number | null; animated?: boolean | null; animation_speed?: number | null } | { type: "animatedGradient"; config: AnimatedGradientConfig }
+export type BatchExportProjectsResult = { exportDir: string; exportedCount: number; failed: string[] }
 export type BookmarkLocation = { bookmark: RecordingBookmark; positions: number[] }
 export type BorderConfiguration = { enabled: boolean; width: number; color: [number, number, number]; opacity: number }
 export type Camera = { hide: boolean; mirror: boolean; position: CameraPosition;
@@ -1039,6 +1046,9 @@ export type ClipSpeedAudioMode = "mute" | "maintainPitch" | "matchSpeed"
 export type ClipTransition = { segmentIndex: number; type: ClipTransitionType; duration: number }
 export type ClipTransitionType = "cross-fade" | "fade-through-black" | "fade-through-white" | "push-left" | "push-right" | "push-up" | "push-down" | "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down" | "zoom"
 export type ClipboardSource = "raw" | "rendered"
+export type CloudAsrProvider = "doubao" | "qwen" | "openAiCompatible"
+export type CloudAsrRequest = { provider: CloudAsrProvider; endpoint: string; apiKey: string; appId: string | null; resourceId: string | null; model: string | null; language: string }
+export type CloudAsrSettings = { mode?: string; provider?: CloudAsrProvider; doubaoEndpoint?: string; doubaoAppId?: string; doubaoAccessToken?: string; doubaoResourceId?: string; qwenEndpoint?: string; qwenApiKey?: string; qwenModel?: string; openaiEndpoint?: string; openaiApiKey?: string; openaiModel?: string }
 /**
  * Parametric color grade for a single layer (screen or camera). Every field
  * except `intensity` has 0 as its identity, so a default struct renders
@@ -1226,7 +1236,7 @@ cameraBlurDisabledByCrash?: string | null; updateChannel?: UpdateChannel;
  * while enabled, startup hands off to it and exits, and the native app's
  * own Experimental page hands back. See `gpui_app.rs`.
  */
-enableGpuiApp?: boolean }
+enableGpuiApp?: boolean; cloudAsr?: CloudAsrSettings }
 export type GifExportSettings = { fps: number; resolution_base: XY<number>; quality: GifQuality | null; screen_enhancement?: boolean }
 export type GifQuality = {
 /**

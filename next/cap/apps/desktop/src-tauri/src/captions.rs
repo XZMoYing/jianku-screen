@@ -259,7 +259,7 @@ fn resolve_audio_extraction_source(video_path: &str) -> Result<AudioExtractionSo
     Err("Video path is neither a file nor a recording directory".to_string())
 }
 
-async fn extract_audio_from_video(video_path: &str, output_path: &PathBuf) -> Result<(), String> {
+pub(crate) async fn extract_audio_from_video(video_path: &str, output_path: &PathBuf) -> Result<(), String> {
     log::info!("=== EXTRACT AUDIO START ===");
 
     match resolve_audio_extraction_source(video_path)? {
@@ -850,7 +850,16 @@ fn normalize_caption_words(words: Vec<CaptionWord>) -> Vec<CaptionWord> {
     normalized
 }
 
-fn caption_text_from_words<'a>(words: impl IntoIterator<Item = &'a CaptionWord>) -> String {
+pub(crate) fn clamp_caption_word_durations(mut words: Vec<CaptionWord>) -> Vec<CaptionWord> {
+    for word in &mut words {
+        if word.end > word.start + MAX_CAPTION_WORD_DURATION {
+            word.end = word.start + MAX_CAPTION_WORD_DURATION;
+        }
+    }
+    words
+}
+
+pub(crate) fn caption_text_from_words<'a>(words: impl IntoIterator<Item = &'a CaptionWord>) -> String {
     let mut text = String::new();
 
     for word in words {
@@ -868,7 +877,7 @@ fn caption_text_from_words<'a>(words: impl IntoIterator<Item = &'a CaptionWord>)
     text
 }
 
-fn caption_word_chunks(words: &[CaptionWord]) -> Vec<&[CaptionWord]> {
+pub(crate) fn caption_word_chunks(words: &[CaptionWord]) -> Vec<&[CaptionWord]> {
     let mut chunks = Vec::new();
     let mut start = 0;
 

@@ -1,3 +1,4 @@
+use crate::cloud_asr::CloudAsrSettings;
 use crate::updates::UpdateChannel;
 use crate::window_exclusion::WindowExclusion;
 pub use cap_rendering::preview_resolution::EditorPreviewQuality;
@@ -266,6 +267,8 @@ pub struct GeneralSettingsStore {
     /// own Experimental page hands back. See `gpui_app.rs`.
     #[serde(default)]
     pub enable_gpui_app: bool,
+    #[serde(default)]
+    pub cloud_asr: CloudAsrSettings,
 }
 
 fn default_enable_native_camera_preview() -> bool {
@@ -391,6 +394,7 @@ impl Default for GeneralSettingsStore {
             camera_blur_disabled_by_crash: None,
             update_channel: UpdateChannel::Stable,
             enable_gpui_app: false,
+            cloud_asr: CloudAsrSettings::default(),
         }
     }
 }
