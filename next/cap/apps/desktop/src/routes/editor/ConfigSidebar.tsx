@@ -162,6 +162,16 @@ const TAB_IDS = {
 	captions: "captions",
 } as const;
 
+const INSPECTOR_TAB_ORDER = [
+	TAB_IDS.background,
+	TAB_IDS.camera,
+	TAB_IDS.audio,
+	TAB_IDS.cursor,
+	TAB_IDS.keyboard,
+	TAB_IDS.captions,
+	TAB_IDS.hotkeys,
+] as const;
+
 const INSPECTOR_TAB_META: Record<string, { title: string; sub: string }> = {
 	background: { title: "画面与背景", sub: "壁纸、留白、圆角与阴影" },
 	camera: { title: "摄像头画中画", sub: "独立分轨，录后可任意移位" },
@@ -730,7 +740,11 @@ function ConfigSidebarContent() {
 					hidden: !!sidebarSelection(),
 				}}
 			>
-				<MotionSwitch value={editorState.inspectorTab}>
+				<MotionSwitch
+					value={editorState.inspectorTab}
+					kind="subpage"
+					order={INSPECTOR_TAB_ORDER}
+				>
 					{(displayed) => (
 						<KTabs value={displayed()}>
 							<StyleSegmentConfig />

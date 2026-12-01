@@ -178,12 +178,17 @@ fn collect_spawned_keycaps(
     segments: &[cap_project::KeyboardTrackSegment],
     settings: &cap_project::KeyboardSettings,
 ) -> Vec<SpawnedKeycap> {
-    let linger = (settings.linger_duration as f64).max(0.3);
+    let linger = (settings.linger_duration as f64).max(0.1);
     let default_fade = (settings.fade_duration as f64).clamp(0.05, 0.6);
     let mut events = Vec::new();
 
     for segment in segments {
-        if segment.start > current_time {
+        // Strictly honor the track segment's [start, end] display window so
+        // dragging, trimming, or editing Start/End Time takes effect immediately.
+        if segment.end <= segment.start
+            || current_time < segment.start
+            || current_time >= segment.end
+        {
             continue;
         }
         let fade = segment
@@ -198,13 +203,25 @@ fn collect_spawned_keycaps(
         }
 
         if !segment.keys.is_empty() && segment.keys.len() == chars.len() {
+            // Stretching `segment.end` beyond `last_spawn + linger` extends the
+            // display tail; shortening `segment.end` strictly caps disappearance.
+            let mut last_spawn = segment.start;
+            for key in &segment.keys {
+                let spawn = segment.start + (key.time_offset / 1000.0).max(0.0);
+                if spawn < segment.end && spawn > last_spawn {
+                    last_spawn = spawn;
+                }
+            }
+            let segment_tail = (segment.end - last_spawn).max(0.05);
+            let effective_linger = linger.max(segment_tail);
+
             for (idx, key) in segment.keys.iter().enumerate() {
-                let spawn = segment.start + key.time_offset / 1000.0;
-                if spawn > current_time {
+                let spawn = segment.start + (key.time_offset / 1000.0).max(0.0);
+                if spawn > current_time || spawn >= segment.end {
                     continue;
                 }
-                let expire = (spawn + linger).max(segment.end);
-                if current_time > expire + fade {
+                let expire = (spawn + effective_linger).min(segment.end);
+                if current_time >= expire {
                     continue;
                 }
                 let s = chars[idx].to_string();
@@ -219,24 +236,19 @@ fn collect_spawned_keycaps(
                 });
             }
         } else {
-            // Combo or manually edited displayText (e.g. "⌘⇧4", "⌘T"):
-            // split into individual realistic keycaps with a crisp 28ms stagger.
-            let base_spawn = segment.start
-                + segment
-                    .keys
-                    .first()
-                    .map(|k| k.time_offset / 1000.0)
-                    .unwrap_or(0.0);
+            // Combo, manually edited displayText (e.g. "⌘⇧4", "⌘T"), or trimmed
+            // single-key segment: anchor strictly to `[segment.start, segment.end]`.
+            let base_spawn = segment.start;
             for (idx, ch) in chars.iter().enumerate() {
                 if ch.is_whitespace() && chars.len() > 1 {
                     continue;
                 }
-                let spawn = base_spawn + (idx as f64) * 0.028;
-                if spawn > current_time {
+                let spawn = (base_spawn + (idx as f64) * 0.028).min(segment.end - 0.001);
+                if spawn > current_time || spawn >= segment.end {
                     continue;
                 }
-                let expire = (spawn + linger).max(segment.end);
-                if current_time > expire + fade {
+                let expire = segment.end;
+                if current_time >= expire {
                     continue;
                 }
                 let s = ch.to_string();
@@ -944,10 +956,12 @@ impl KeyboardLayer {
             }
 
             let age = (current_time - item.spawn_time).max(0.0) as f32;
-            let dying_elapsed = (current_time - item.expire_time).max(0.0) as f32;
-            let exit_t = if item.fade_duration > 0.0 {
-                (dying_elapsed / item.fade_duration as f32).clamp(0.0, 1.0)
-            } else if dying_elapsed > 0.0 {
+            let lifetime = (item.expire_time - item.spawn_time).max(0.01);
+            let effective_fade = item.fade_duration.min(lifetime * 0.45).max(0.0);
+            let fade_start = item.expire_time - effective_fade;
+            let exit_t = if effective_fade > 0.0 && current_time > fade_start {
+                ((current_time - fade_start) / effective_fade).clamp(0.0, 1.0) as f32
+            } else if current_time >= item.expire_time {
                 1.0
             } else {
                 0.0
@@ -985,8 +999,18 @@ impl KeyboardLayer {
                     draw_h * pal.inset_top_ratio,
                     draw_h * pal.inset_bot_ratio,
                 ],
-                params: [alpha, pal.led_indicator, pal.dish_strength, pal.glow_strength],
-                clip_info: [vp_left, vp_right, left_fade_w, pal.border_width * scale_factor],
+                params: [
+                    alpha,
+                    pal.led_indicator,
+                    pal.dish_strength,
+                    pal.glow_strength,
+                ],
+                clip_info: [
+                    vp_left,
+                    vp_right,
+                    left_fade_w,
+                    pal.border_width * scale_factor,
+                ],
                 skirt_top: pal.skirt_top,
                 skirt_bottom: pal.skirt_bottom,
                 top_center: pal.top_center,
@@ -1029,7 +1053,12 @@ impl KeyboardLayer {
                 (pal.text_rgba[3] as f32 * text_alpha) as u8,
             );
             let attrs = Attrs::new().family(font_family).weight(weight).color(color);
-            buffer.set_text(&mut self.font_system, &item.label, &attrs, Shaping::Advanced);
+            buffer.set_text(
+                &mut self.font_system,
+                &item.label,
+                &attrs,
+                Shaping::Advanced,
+            );
 
             let mut lw = 0.0f32;
             let mut lh = 0.0f32;
@@ -1103,10 +1132,9 @@ impl KeyboardLayer {
         let sc_pad_y = (key_h * 0.9).ceil();
         let sc_x = (vp_left - 24.0 * scale_factor).max(0.0).floor() as u32;
         let sc_y = (row_top - sc_pad_y).max(0.0).floor() as u32;
-        let sc_w = ((max_vp_width + 48.0 * scale_factor).ceil() as u32)
-            .min(width.saturating_sub(sc_x));
-        let sc_h = ((row_height + sc_pad_y * 2.0).ceil() as u32)
-            .min(height.saturating_sub(sc_y));
+        let sc_w =
+            ((max_vp_width + 48.0 * scale_factor).ceil() as u32).min(width.saturating_sub(sc_x));
+        let sc_h = ((row_height + sc_pad_y * 2.0).ceil() as u32).min(height.saturating_sub(sc_y));
 
         if sc_w == 0 || sc_h == 0 {
             return;
@@ -1163,7 +1191,10 @@ mod tests {
             .fold(0.0f32, f32::max);
         let settled = eval_spring(1.2, 0.36, 1.0, 4.6, stiff, damp);
         assert!(peak > 1.08, "expected lively overshoot > 1.08, got {peak}");
-        assert!((settled - 1.0).abs() < 0.01, "expected settled ~1.0, got {settled}");
+        assert!(
+            (settled - 1.0).abs() < 0.01,
+            "expected settled ~1.0, got {settled}"
+        );
     }
 
     #[test]
@@ -1195,10 +1226,20 @@ mod tests {
         assert!((spawned[9].spawn_time - 1.54).abs() < 1e-6);
 
         let widths = vec![45.0; 10];
-        let (offset, overflow) =
-            compute_conveyor_offset(&spawned, &widths, 7.2, 320.0, 12.0, 2.0, SpringCurve::Bouncy);
+        let (offset, overflow) = compute_conveyor_offset(
+            &spawned,
+            &widths,
+            7.2,
+            320.0,
+            12.0,
+            2.0,
+            SpringCurve::Bouncy,
+        );
         assert!(overflow);
-        assert!(offset < 0.0, "expected negative left-shift on overflow, got {offset}");
+        assert!(
+            offset < 0.0,
+            "expected negative left-shift on overflow, got {offset}"
+        );
     }
 
     #[test]
@@ -1289,5 +1330,53 @@ mod tests {
         );
 
         assert_eq!(resolved_top, 720.0);
+    }
+
+    #[test]
+    fn trimmed_and_extended_segment_bounds_control_keycap_visibility() {
+        let mut settings = cap_project::KeyboardSettings::default();
+        settings.linger_duration = 3.0;
+        let shortened = cap_project::KeyboardTrackSegment {
+            id: "kb-short".to_string(),
+            start: 2.0,
+            end: 3.1,
+            display_text: "K".to_string(),
+            keys: vec![cap_project::KeyPressDisplay {
+                key: "k".to_string(),
+                time_offset: 0.0,
+            }],
+            fade_duration_override: None,
+            position_override: None,
+            color_override: None,
+            background_color_override: None,
+            font_size_override: None,
+            uppercase_override: None,
+        };
+        assert!(collect_spawned_keycaps(1.99, &[shortened.clone()], &settings).is_empty());
+        let active = collect_spawned_keycaps(2.5, &[shortened.clone()], &settings);
+        assert_eq!(active.len(), 1);
+        assert!((active[0].expire_time - 3.1).abs() < 1e-6);
+        assert!(collect_spawned_keycaps(3.1, &[shortened], &settings).is_empty());
+
+        let extended = cap_project::KeyboardTrackSegment {
+            id: "kb-long".to_string(),
+            start: 2.0,
+            end: 7.5,
+            display_text: "K".to_string(),
+            keys: vec![cap_project::KeyPressDisplay {
+                key: "k".to_string(),
+                time_offset: 0.0,
+            }],
+            fade_duration_override: None,
+            position_override: None,
+            color_override: None,
+            background_color_override: None,
+            font_size_override: None,
+            uppercase_override: None,
+        };
+        let late = collect_spawned_keycaps(6.8, &[extended.clone()], &settings);
+        assert_eq!(late.len(), 1);
+        assert!((late[0].expire_time - 7.5).abs() < 1e-6);
+        assert!(collect_spawned_keycaps(7.5, &[extended], &settings).is_empty());
     }
 }

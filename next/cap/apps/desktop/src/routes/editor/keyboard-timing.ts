@@ -135,6 +135,24 @@ export function rebaseKeyboardSegmentAfterTrim(
 ): { keys: KeyPressDisplay[]; displayText: string } | null {
 	const keys = segment.keys ?? [];
 	if (keys.length === 0) return null;
+	// Extending the left edge earlier should let the segment start displaying at
+	// the new earlier `segment.start` instead of leaving dead lead time before the
+	// first keycap.
+	if (segment.start < originalStart - 1e-6) {
+		const kept = keys.filter(
+			(key) => segment.start + key.timeOffset / 1000 <= segment.end + 1e-6,
+		);
+		if (kept.length === keys.length) return null;
+		const chars = Array.from(segment.displayText);
+		const aligned = chars.length === keys.length;
+		return {
+			keys: kept,
+			displayText:
+				aligned && kept.length > 0
+					? chars.slice(0, kept.length).join("")
+					: segment.displayText,
+		};
+	}
 	const chars = Array.from(segment.displayText);
 	const aligned = chars.length === keys.length;
 	const kept: KeyPressDisplay[] = [];
@@ -152,14 +170,57 @@ export function rebaseKeyboardSegmentAfterTrim(
 		});
 		if (aligned) display += chars[index];
 	}
+	// Never wipe displayText when a single-key segment is trimmed inward past its
+	// initial timestamp; clearing `keys` lets the renderer anchor it to the new
+	// `segment.start`.
+	const nextDisplay =
+		aligned && kept.length > 0 ? display : segment.displayText;
 	const unchanged =
 		kept.length === keys.length &&
 		kept.every(
 			(key, index) => Math.abs(key.timeOffset - keys[index].timeOffset) < 1e-6,
 		) &&
-		(!aligned || display === segment.displayText);
+		nextDisplay === segment.displayText;
 	if (unchanged) return null;
-	return { keys: kept, displayText: aligned ? display : segment.displayText };
+	return { keys: kept, displayText: nextDisplay };
+}
+
+export function applyLingerDurationToKeyboardSegments(
+	segments: KeyboardTrackSegment[],
+	lingerDuration: number,
+	totalDuration?: number,
+): void {
+	const linger = Math.max(0.1, lingerDuration);
+	const limit =
+		typeof totalDuration === "number" &&
+		Number.isFinite(totalDuration) &&
+		totalDuration > 0
+			? totalDuration
+			: Number.POSITIVE_INFINITY;
+	for (let i = 0; i < segments.length; i++) {
+		const segment = segments[i];
+		let maxOffsetSec = 0;
+		for (const key of segment.keys ?? []) {
+			const offsetSec = key.timeOffset / 1000;
+			if (Number.isFinite(offsetSec) && offsetSec > maxOffsetSec) {
+				maxOffsetSec = offsetSec;
+			}
+		}
+		const lastKeyTime = segment.start + maxOffsetSec;
+		const nextStart =
+			i + 1 < segments.length
+				? segments[i + 1].start
+				: Number.POSITIVE_INFINITY;
+		const upper = Math.min(limit, nextStart);
+		const minEnd = Math.min(
+			upper,
+			Math.max(segment.start + 0.1, lastKeyTime + 0.05),
+		);
+		const nextEnd = Math.max(minEnd, Math.min(upper, lastKeyTime + linger));
+		if (Number.isFinite(nextEnd) && nextEnd > segment.start) {
+			segment.end = Math.round(nextEnd * 1000) / 1000;
+		}
+	}
 }
 
 export function splitKeyboardSegment(

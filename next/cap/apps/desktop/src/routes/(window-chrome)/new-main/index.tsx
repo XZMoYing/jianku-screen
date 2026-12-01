@@ -3340,18 +3340,6 @@ function Page() {
 													</div>
 												</Show>
 												<div class="workspace-recording-body">
-													<Show
-														when={
-															ostype() === "macos" &&
-															rawOptions.mode !== "screenshot" &&
-															(activeMenu() === "window" ||
-																rawOptions.captureTarget.variant === "window")
-														}
-													>
-														<WindowCaptureOptions
-															disabled={isRecording() || styleBusy()}
-														/>
-													</Show>
 													<Show when={signIn.isPending}>
 														<div class="flex absolute inset-0 justify-center items-center bg-gray-1 animate-in fade-in">
 															<div class="flex flex-col gap-4 justify-center items-center">
@@ -3392,6 +3380,25 @@ function Page() {
 																		class="flex flex-1 min-h-0 flex-col"
 																		visible={!menu()}
 																	>
+																		<div
+																			class="jk-disclosure-collapse"
+																			data-open={
+																				ostype() === "macos" &&
+																				rawOptions.mode !== "screenshot" &&
+																				rawOptions.captureTarget.variant ===
+																					"window"
+																					? "true"
+																					: "false"
+																			}
+																		>
+																			<div class="jk-disclosure-collapse-inner">
+																				<WindowCaptureOptions
+																					disabled={
+																						isRecording() || styleBusy()
+																					}
+																				/>
+																			</div>
+																		</div>
 																		<TargetSelectionHome />
 																		<p class="workspace-recording-note">
 																			{localize(
@@ -3417,20 +3424,34 @@ function Page() {
 																					}}
 																				/>
 																			) : variant === "window" ? (
-																				<TargetMenuPanel
-																					variant="window"
-																					targets={windowTargetsData()}
-																					isLoading={windowMenuLoading()}
-																					errorMessage={windowErrorMessage()}
-																					onSelect={selectWindowTarget}
-																					disabled={
-																						isRecording() || styleBusy()
-																					}
-																					onBack={() => {
-																						setWindowMenuOpen(false);
-																						windowTriggerRef?.focus();
-																					}}
-																				/>
+																				<div class="flex flex-col flex-1 min-h-0 gap-2">
+																					<Show
+																						when={
+																							ostype() === "macos" &&
+																							rawOptions.mode !== "screenshot"
+																						}
+																					>
+																						<WindowCaptureOptions
+																							disabled={
+																								isRecording() || styleBusy()
+																							}
+																						/>
+																					</Show>
+																					<TargetMenuPanel
+																						variant="window"
+																						targets={windowTargetsData()}
+																						isLoading={windowMenuLoading()}
+																						errorMessage={windowErrorMessage()}
+																						onSelect={selectWindowTarget}
+																						disabled={
+																							isRecording() || styleBusy()
+																						}
+																						onBack={() => {
+																							setWindowMenuOpen(false);
+																							windowTriggerRef?.focus();
+																						}}
+																					/>
+																				</div>
 																			) : variant === "recording" ? (
 																				<TargetMenuPanel
 																					variant="recording"

@@ -3,6 +3,7 @@ import type { KeyboardTrackSegment, SegmentRecordings } from "~/utils/tauri";
 import { mapEditedTimeToSource } from "./captions";
 import { timelineShiftAfterClipDurationChange } from "./clip-transitions";
 import {
+	applyLingerDurationToKeyboardSegments,
 	generateForStableKeyboardTimeline,
 	mapKeyboardTrackTimes,
 	rebaseKeyboardSegmentAfterTrim,
@@ -382,5 +383,33 @@ describe("keyboard trim key rebasing", () => {
 		};
 		segment.start = 1.5;
 		expect(rebaseKeyboardSegmentAfterTrim(segment, 1)).toBeNull();
+	});
+
+	it("keeps keys anchored to the new earlier start when extending the left edge", () => {
+		const segment = keyboardSegment(2, 5, "a", [0]);
+		segment.start = 1.2;
+		expect(rebaseKeyboardSegmentAfterTrim(segment, 2)).toBeNull();
+		expect(segment.keys).toEqual([{ key: "a", timeOffset: 0 }]);
+	});
+
+	it("preserves single-key displayText when trimmed past its initial key offset", () => {
+		const segment = keyboardSegment(2, 5, "a", [0]);
+		segment.start = 2.4;
+		const rebased = rebaseKeyboardSegmentAfterTrim(segment, 2);
+		expect(rebased).toEqual({ keys: [], displayText: "a" });
+	});
+
+	it("updates segment end times when lingerDuration changes without overlapping neighbors", () => {
+		const segments = [
+			keyboardSegment(1, 4, "a", [0]),
+			keyboardSegment(4.5, 8.5, "ab", [0, 1000]),
+		];
+		applyLingerDurationToKeyboardSegments(segments, 1.5, 10);
+		expect(segments[0].end).toBeCloseTo(2.5);
+		expect(segments[1].end).toBeCloseTo(7.0);
+
+		applyLingerDurationToKeyboardSegments(segments, 5.0, 10);
+		expect(segments[0].end).toBeCloseTo(4.5);
+		expect(segments[1].end).toBeCloseTo(10.0);
 	});
 });

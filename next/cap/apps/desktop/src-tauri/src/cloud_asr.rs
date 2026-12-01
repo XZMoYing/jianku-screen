@@ -347,18 +347,7 @@ fn tokenize_text_for_words(text: &str) -> Vec<String> {
         );
         let is_punct = matches!(
             ch,
-            '，' | '。'
-                | '！'
-                | '？'
-                | '、'
-                | '；'
-                | '：'
-                | ','
-                | '.'
-                | '!'
-                | '?'
-                | ';'
-                | ':'
+            '，' | '。' | '！' | '？' | '、' | '；' | '：' | ',' | '.' | '!' | '?' | ';' | ':'
         );
         if is_cjk {
             flush_latin(&mut latin_buf, &mut tokens);
@@ -474,8 +463,12 @@ fn parse_doubao_response(
     offset_secs: f32,
     chunk_duration_secs: f32,
 ) -> Result<Vec<CaptionWord>, String> {
-    let parsed: DoubaoResponse = serde_json::from_str(raw)
-        .map_err(|e| format!("豆包接口返回解析失败：{e}（响应：{}）", &raw[..raw.len().min(200)]))?;
+    let parsed: DoubaoResponse = serde_json::from_str(raw).map_err(|e| {
+        format!(
+            "豆包接口返回解析失败：{e}（响应：{}）",
+            &raw[..raw.len().min(200)]
+        )
+    })?;
 
     if let Some(err) = parsed.error.filter(|s| !s.trim().is_empty()) {
         return Err(format!("豆包识别失败：{err}"));
@@ -507,7 +500,8 @@ fn parse_doubao_response(
                     }
                     let start = offset_secs + (w.start_time.unwrap_or(0.0) / 1000.0) as f32;
                     let end = offset_secs
-                        + (w.end_time.unwrap_or((start - offset_secs) as f64 * 1000.0 + 180.0)
+                        + (w.end_time
+                            .unwrap_or((start - offset_secs) as f64 * 1000.0 + 180.0)
                             / 1000.0) as f32;
                     words.push(CaptionWord {
                         text,
@@ -668,8 +662,8 @@ struct QwenError {
 }
 
 fn extract_qwen_text(raw: &str) -> Result<String, String> {
-    let parsed: QwenChatResponse = serde_json::from_str(raw)
-        .map_err(|e| format!("千问接口返回解析失败：{e}"))?;
+    let parsed: QwenChatResponse =
+        serde_json::from_str(raw).map_err(|e| format!("千问接口返回解析失败：{e}"))?;
     if let Some(err) = parsed.error.and_then(|e| e.message) {
         return Err(format!("千问识别失败：{err}"));
     }
@@ -735,7 +729,10 @@ async fn transcribe_qwen(
         let start_secs = start_sample as f32 / wav.sample_rate as f32;
         let end_secs = end_sample as f32 / wav.sample_rate as f32;
         let wav_bytes = encode_mono_wav_16bit(wav.sample_rate, slice);
-        let data_url = format!("data:audio/wav;base64,{}", BASE64_STANDARD.encode(&wav_bytes));
+        let data_url = format!(
+            "data:audio/wav;base64,{}",
+            BASE64_STANDARD.encode(&wav_bytes)
+        );
 
         let mut messages = Vec::new();
         if let Some(prompt) = &system_prompt {
@@ -828,8 +825,8 @@ fn parse_openai_response(
     offset_secs: f32,
     chunk_duration_secs: f32,
 ) -> Result<Vec<CaptionWord>, String> {
-    let parsed: OpenAiVerboseResponse = serde_json::from_str(raw)
-        .map_err(|e| format!("OpenAI 兼容接口返回解析失败：{e}"))?;
+    let parsed: OpenAiVerboseResponse =
+        serde_json::from_str(raw).map_err(|e| format!("OpenAI 兼容接口返回解析失败：{e}"))?;
     if let Some(msg) = parsed.error.and_then(|e| e.message) {
         return Err(format!("云端转写失败：{msg}"));
     }
@@ -975,8 +972,7 @@ pub async fn transcribe_audio_cloud(
         return Err("未找到录制音频源目录".to_string());
     }
 
-    let temp_dir =
-        tempfile::tempdir().map_err(|e| format!("创建临时音频目录失败：{e}"))?;
+    let temp_dir = tempfile::tempdir().map_err(|e| format!("创建临时音频目录失败：{e}"))?;
     let audio_path = temp_dir.path().join("audio.wav");
     extract_audio_from_video(&video_path, &audio_path).await?;
 

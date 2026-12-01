@@ -298,11 +298,19 @@ pub async fn prepare_background_media(
         if !thumbnail && !convert {
             return Ok(source.to_string_lossy().into_owned());
         }
+        let is_pattern_thumbnail = thumbnail
+            && source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("pattern-"));
         let mut hash = DefaultHasher::new();
         source.hash(&mut hash);
         metadata.len().hash(&mut hash);
         metadata.modified().ok().hash(&mut hash);
         thumbnail.hash(&mut hash);
+        if is_pattern_thumbnail {
+            "pattern-detail-v2".hash(&mut hash);
+        }
         std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
         let output = cache.join(format!(
             "{}{:x}.{}",
@@ -312,11 +320,27 @@ pub async fn prepare_background_media(
                 ""
             },
             hash.finish(),
-            if thumbnail { "jpg" } else { "png" }
+            if thumbnail && !is_pattern_thumbnail {
+                "jpg"
+            } else {
+                "png"
+            }
         ));
         if !output.is_file() {
             if crate::desktop_wallpaper::is_video(&source) {
                 crate::clip_thumbnails::decode_clip_thumbnail(&source, 0.0, &output)?;
+            } else if is_pattern_thumbnail {
+                // Crop a magnified detail window instead of downscaling the full 2560x1600
+                // pattern image, so 1px grid lines and star dots remain clearly distinguishable.
+                let image = image::open(&source).map_err(|e| e.to_string())?;
+                let crop_w = 224u32.min(image.width());
+                let crop_h = 140u32.min(image.height());
+                let crop_x = 32u32.min(image.width().saturating_sub(crop_w));
+                let crop_y = 20u32.min(image.height().saturating_sub(crop_h));
+                image
+                    .crop_imm(crop_x, crop_y, crop_w, crop_h)
+                    .save(&output)
+                    .map_err(|e| e.to_string())?;
             } else {
                 #[cfg(target_os = "macos")]
                 {

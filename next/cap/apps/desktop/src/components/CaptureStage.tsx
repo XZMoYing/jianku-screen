@@ -1,10 +1,39 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { ASPECT_RATIOS } from "~/routes/editor/projectConfig";
-import FrameWorker from "~/utils/frame-worker?worker";
 import { t as localize } from "~/utils/i18n";
 import { type CaptureStyle, commands } from "~/utils/tauri";
 import IconLucideSparkles from "~icons/lucide/sparkles";
 import { MotionText } from "./MotionText";
+
+interface ParsedRgbaFrame {
+	width: number;
+	height: number;
+	strideBytes: number;
+	frameNumber: number;
+	targetTimeNs: bigint;
+}
+
+function parsePackedRgbaFrame(buffer: ArrayBuffer): ParsedRgbaFrame | null {
+	if (buffer.byteLength < 24) return null;
+	const meta = new DataView(buffer, buffer.byteLength - 24, 24);
+	const strideBytes = meta.getUint32(0, true);
+	const height = meta.getUint32(4, true);
+	const width = meta.getUint32(8, true);
+	const frameNumber = meta.getUint32(12, true);
+	const targetTimeNs = meta.getBigUint64(16, true);
+	const expectedRowBytes = width * 4;
+	const availableLength = strideBytes * height;
+	if (
+		!width ||
+		!height ||
+		strideBytes < expectedRowBytes ||
+		buffer.byteLength - 24 < availableLength
+	) {
+		return null;
+	}
+	return { width, height, strideBytes, frameNumber, targetTimeNs };
+}
 
 export default function CaptureStage(props: {
 	style: CaptureStyle | undefined;
@@ -24,26 +53,94 @@ export default function CaptureStage(props: {
 	let starting = false;
 	let rescheduleNeeded = false;
 	let socket: WebSocket | undefined;
-	let worker: Worker | undefined;
-	let pending: ArrayBuffer | undefined;
-	let available = false;
+	let ctx: CanvasRenderingContext2D | null = null;
+	let cachedImageData: ImageData | null = null;
+	let pendingBuffer: ArrayBuffer | undefined;
+	let drawRaf = 0;
+	let repaintRaf = 0;
+	let autoReconnectAttempted = false;
+
 	const config = () => {
 		if (!props.style) return;
 		const value = structuredClone(props.style.config);
 		value.camera.hide = !props.cameraEnabled || value.camera.hide;
 		return value;
 	};
-	const send = () => {
-		if (!available || !pending || !worker || disposed) return;
-		const buffer = pending;
-		pending = undefined;
-		available = false;
-		worker.postMessage({ type: "frame", buffer }, [buffer]);
+
+	const blitCachedFrame = () => {
+		if (disposed || !ctx || !cachedImageData) return;
+		if (
+			canvas.width !== cachedImageData.width ||
+			canvas.height !== cachedImageData.height
+		) {
+			canvas.width = cachedImageData.width;
+			canvas.height = cachedImageData.height;
+		}
+		ctx.putImageData(cachedImageData, 0, 0);
 	};
+
 	const requestRepaint = () => {
-		if (disposed || !ready() || playing()) return;
-		worker?.postMessage({ type: "repaint" });
+		if (disposed || !cachedImageData || !ctx) return;
+		if (repaintRaf) return;
+		repaintRaf = requestAnimationFrame(() => {
+			repaintRaf = 0;
+			blitCachedFrame();
+		});
 	};
+
+	const drawPendingFrame = () => {
+		drawRaf = 0;
+		const buffer = pendingBuffer;
+		pendingBuffer = undefined;
+		if (!buffer || disposed || !ctx) return;
+
+		const meta = parsePackedRgbaFrame(buffer);
+		if (!meta) return;
+
+		const { width, height, strideBytes, frameNumber, targetTimeNs } = meta;
+		if (
+			!cachedImageData ||
+			cachedImageData.width !== width ||
+			cachedImageData.height !== height
+		) {
+			cachedImageData = new ImageData(width, height);
+		}
+
+		const expectedRowBytes = width * 4;
+		const src = new Uint8ClampedArray(buffer, 0, strideBytes * height);
+		if (strideBytes === expectedRowBytes) {
+			cachedImageData.data.set(src);
+		} else {
+			for (let row = 0; row < height; row += 1) {
+				const srcOffset = row * strideBytes;
+				cachedImageData.data.set(
+					src.subarray(srcOffset, srcOffset + expectedRowBytes),
+					row * expectedRowBytes,
+				);
+			}
+		}
+
+		blitCachedFrame();
+		canvas.style.setProperty("--jk-preview-ratio", String(width / height));
+		setReady(true);
+		setError("");
+		autoReconnectAttempted = false;
+		if (socket?.readyState === WebSocket.OPEN) {
+			socket.send("presented");
+		}
+		canvas.dispatchEvent(
+			new CustomEvent("preview-presented", {
+				detail: {
+					time: performance.now(),
+					width,
+					height,
+					frameNumber,
+					targetTimeNs,
+				},
+			}),
+		);
+	};
+
 	const schedule = async () => {
 		const value = config();
 		if (!value || disposed) return;
@@ -65,22 +162,41 @@ export default function CaptureStage(props: {
 					return;
 				}
 				socket?.close();
-				socket = new WebSocket(`ws://127.0.0.1:${port}/?paced=true`);
-				socket.binaryType = "arraybuffer";
-				socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-					pending = event.data;
-					send();
+				const ws = new WebSocket(`ws://127.0.0.1:${port}/?paced=true`);
+				socket = ws;
+				ws.binaryType = "arraybuffer";
+				ws.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+					if (disposed || socket !== ws) return;
+					pendingBuffer = event.data;
+					if (!drawRaf) {
+						drawRaf = requestAnimationFrame(drawPendingFrame);
+					}
 				};
-				socket.onopen = () => {
+				ws.onopen = () => {
+					if (disposed || socket !== ws) return;
 					setConnected(true);
 					setError("");
 				};
-				socket.onerror = () => setError(localize("画面连接失败，请重试"));
-				socket.onclose = () => {
-					if (!disposed) {
-						setConnected(false);
-						setError(localize("画面连接已断开，点击重试"));
+				ws.onerror = () => {
+					if (disposed || socket !== ws) return;
+					if (visible()) {
+						setError(localize("画面连接失败，请重试"));
 					}
+				};
+				ws.onclose = () => {
+					if (disposed || socket !== ws) return;
+					setConnected(false);
+					if (!visible()) return;
+					if (!autoReconnectAttempted) {
+						autoReconnectAttempted = true;
+						setTimeout(() => {
+							if (!disposed && !connected() && visible()) {
+								void schedule();
+							}
+						}, 350);
+						return;
+					}
+					setError(localize("画面连接已断开，点击重试"));
 				};
 			}
 		} catch (e) {
@@ -93,6 +209,7 @@ export default function CaptureStage(props: {
 			}
 		}
 	};
+
 	createEffect(() => {
 		props.style;
 		props.cameraEnabled;
@@ -100,73 +217,24 @@ export default function CaptureStage(props: {
 		visible();
 		if (connected()) void schedule();
 	});
+
 	onMount(() => {
-		worker = new FrameWorker();
-		worker.onmessage = (
-			event: MessageEvent<{
-				type: string;
-				message?: string;
-				width?: number;
-				height?: number;
-			}>,
-		) => {
-			const data = event.data;
-			if (data.type === "frame-rendered") {
-				if (socket?.readyState === WebSocket.OPEN) socket.send("presented");
-				if (data.width && data.height)
-					canvas.style.setProperty(
-						"--jk-preview-ratio",
-						String(data.width / data.height),
-					);
-				const wasReady = ready();
-				setReady(true);
-				setError("");
-				if (!wasReady) {
-					requestAnimationFrame(() => {
-						if (!disposed) worker?.postMessage({ type: "repaint" });
-					});
-				}
-				canvas.dispatchEvent(
-					new CustomEvent("preview-presented", {
-						detail: { time: performance.now(), ...data },
-					}),
-				);
-			}
-			if (["ready", "frame-rendered", "request-frame"].includes(data.type)) {
-				available = true;
-				send();
-			} else if (data.type === "error")
-				setError(data.message ?? localize("输出画面暂时不可用"));
-		};
-		const offscreen = canvas.transferControlToOffscreen();
-		worker.postMessage(
-			{
-				type: "init-canvas",
-				canvas: offscreen,
-				preserveAlpha: true,
-				renderOnArrival: true,
-			},
-			[offscreen],
-		);
+		// Use a main-thread 2D canvas instead of a WebGPU OffscreenCanvas worker:
+		// preview frames are already GPU-rendered by Rust at <= 960px RGBA, and a
+		// standard 2D canvas retains its backing bitmap across macOS WKWebView
+		// window focus switches, occlusion, and container shrink transitions.
+		ctx = canvas.getContext("2d", { alpha: true });
+		if (!ctx) {
+			setError(localize("输出画面暂时不可用"));
+			return;
+		}
 		void schedule();
-		const visibility = () => {
-			const isVisible = document.visibilityState === "visible";
-			setVisible(isVisible);
-			if (isVisible) {
-				requestAnimationFrame(() => requestRepaint());
-			}
-		};
-		const onWindowReveal = () => {
-			requestAnimationFrame(() => requestRepaint());
-		};
-		document.addEventListener("visibilitychange", visibility);
-		window.addEventListener("focus", onWindowReveal);
-		window.addEventListener("pageshow", onWindowReveal);
+
 		let repaintTimer: ReturnType<typeof setTimeout> | undefined;
 		let settleTimer: ReturnType<typeof setTimeout> | undefined;
 		const scheduleLayoutRepaint = () => {
-			if (!ready() || playing() || disposed) return;
-			requestAnimationFrame(() => requestRepaint());
+			if (disposed) return;
+			requestRepaint();
 			if (repaintTimer) clearTimeout(repaintTimer);
 			if (settleTimer) clearTimeout(settleTimer);
 			repaintTimer = setTimeout(() => {
@@ -176,37 +244,71 @@ export default function CaptureStage(props: {
 			settleTimer = setTimeout(() => {
 				settleTimer = undefined;
 				requestRepaint();
-			}, 420);
+			}, 400);
 		};
+
+		const handleWindowReveal = () => {
+			if (disposed) return;
+			scheduleLayoutRepaint();
+			if (!connected() && !starting && config()) {
+				autoReconnectAttempted = false;
+				setError("");
+				void schedule();
+			}
+		};
+
+		const visibility = () => {
+			const isVisible = document.visibilityState === "visible";
+			setVisible(isVisible);
+			if (isVisible) {
+				handleWindowReveal();
+			}
+		};
+
+		document.addEventListener("visibilitychange", visibility);
+		window.addEventListener("focus", handleWindowReveal);
+		window.addEventListener("pageshow", handleWindowReveal);
+
+		let unlistenFocus: (() => void) | undefined;
+		void Promise.resolve()
+			.then(() =>
+				getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+					if (focused) handleWindowReveal();
+				}),
+			)
+			.then((unlisten) => {
+				if (disposed) unlisten();
+				else unlistenFocus = unlisten;
+			})
+			.catch(() => undefined);
+
 		const resizeObserver = new ResizeObserver(scheduleLayoutRepaint);
 		if (stageRef) {
 			resizeObserver.observe(stageRef);
 			stageRef.addEventListener("transitionend", scheduleLayoutRepaint);
 		}
-		const keepAliveTimer = setInterval(() => {
-			if (visible() && ready() && !playing() && !disposed) {
-				worker?.postMessage({ type: "repaint" });
-			}
-		}, 1500);
+
 		onCleanup(() => {
 			if (repaintTimer) clearTimeout(repaintTimer);
 			if (settleTimer) clearTimeout(settleTimer);
-			clearInterval(keepAliveTimer);
+			unlistenFocus?.();
 			resizeObserver.disconnect();
 			stageRef?.removeEventListener("transitionend", scheduleLayoutRepaint);
 			document.removeEventListener("visibilitychange", visibility);
-			window.removeEventListener("focus", onWindowReveal);
-			window.removeEventListener("pageshow", onWindowReveal);
+			window.removeEventListener("focus", handleWindowReveal);
+			window.removeEventListener("pageshow", handleWindowReveal);
 		});
 	});
+
 	createEffect(() => {
-		if (props.style && worker && !connected() && !error()) void schedule();
+		if (props.style && ctx && !connected() && !error()) void schedule();
 	});
+
 	onCleanup(() => {
 		disposed = true;
+		if (drawRaf) cancelAnimationFrame(drawRaf);
+		if (repaintRaf) cancelAnimationFrame(repaintRaf);
 		socket?.close();
-		worker?.postMessage({ type: "cleanup" });
-		worker?.terminate();
 		void commands.stopCapturePreview();
 	});
 

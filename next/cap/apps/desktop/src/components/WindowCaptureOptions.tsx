@@ -16,10 +16,12 @@ export default function WindowCaptureOptions(props: { disabled?: boolean }) {
 
 	return (
 		<Show when={ostype() === "macos"}>
-			<div class="flex shrink-0 items-center justify-between gap-4 rounded-2xl bg-gray-2 p-3 text-gray-12">
-				<div class="space-y-1">
-					<p class="text-sm font-medium">{t("过滤其他窗口")}</p>
-					<p class="text-xs text-gray-11">
+			<div class="jk-window-capture-options">
+				<div class="space-y-0.5 min-w-0">
+					<p class="text-[12.5px] font-medium leading-snug">
+						{t("过滤其他窗口")}
+					</p>
+					<p class="text-[11px] leading-snug text-[var(--jk-muted)]">
 						{t("关闭时保留遮挡内容；开启后只录所选窗口。")}
 					</p>
 				</div>

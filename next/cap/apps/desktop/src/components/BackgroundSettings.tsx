@@ -129,7 +129,12 @@ function MaterialTile(props: {
 			title={t(props.material.name)}
 			onClick={props.onSelect}
 		>
-			<span class="jk-background-thumb">
+			<span
+				class="jk-background-thumb"
+				data-pattern={
+					props.material.id.startsWith("pattern-") ? "true" : undefined
+				}
+			>
 				<Show
 					when={preview.isPending ? undefined : preview.data}
 					fallback={<span class="jk-material-loading" />}

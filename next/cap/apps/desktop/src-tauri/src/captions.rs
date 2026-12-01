@@ -259,7 +259,10 @@ fn resolve_audio_extraction_source(video_path: &str) -> Result<AudioExtractionSo
     Err("Video path is neither a file nor a recording directory".to_string())
 }
 
-pub(crate) async fn extract_audio_from_video(video_path: &str, output_path: &PathBuf) -> Result<(), String> {
+pub(crate) async fn extract_audio_from_video(
+    video_path: &str,
+    output_path: &PathBuf,
+) -> Result<(), String> {
     log::info!("=== EXTRACT AUDIO START ===");
 
     match resolve_audio_extraction_source(video_path)? {
@@ -859,7 +862,9 @@ pub(crate) fn clamp_caption_word_durations(mut words: Vec<CaptionWord>) -> Vec<C
     words
 }
 
-pub(crate) fn caption_text_from_words<'a>(words: impl IntoIterator<Item = &'a CaptionWord>) -> String {
+pub(crate) fn caption_text_from_words<'a>(
+    words: impl IntoIterator<Item = &'a CaptionWord>,
+) -> String {
     let mut text = String::new();
 
     for word in words {

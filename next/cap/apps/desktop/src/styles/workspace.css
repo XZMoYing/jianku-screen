@@ -621,6 +621,36 @@
 	border: 0;
 	border-radius: 0;
 }
+:root .jk-disclosure-collapse {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	transition:
+		grid-template-rows 280ms var(--jk-spatial, var(--jk-effects)),
+		opacity 200ms var(--jk-effects),
+		margin-bottom 280ms var(--jk-spatial, var(--jk-effects));
+}
+:root .jk-disclosure-collapse[data-open="true"] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+	margin-bottom: 8px;
+}
+:root .jk-disclosure-collapse-inner {
+	min-height: 0;
+	overflow: hidden;
+}
+:root .jk-window-capture-options {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 12px;
+	border-radius: var(--jk-radius-sm);
+	border: 1px solid var(--jk-line);
+	background: var(--jk-well);
+	color: var(--jk-ink);
+}
 :root .workspace-recording-home {
 	gap: 10px;
 	padding: 0;
@@ -1507,10 +1537,17 @@
 	font-weight: 550;
 	margin-right: 10px;
 }
+@property --jk-controls-height {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 254px;
+}
 .jk-resizable-workspace {
 	grid-template-columns: minmax(0, 1fr) 12px var(--jk-inspector-width);
 	gap: 0;
-	transition: grid-template-columns 440ms var(--jk-spatial, var(--jk-effects));
+	transition:
+		grid-template-columns 440ms var(--jk-spatial, var(--jk-effects)),
+		--jk-controls-height 360ms var(--jk-spatial, var(--jk-effects));
 }
 .jk-resizable-workspace .jk-workspace-main {
 	gap: 0;

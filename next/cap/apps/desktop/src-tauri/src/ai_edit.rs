@@ -354,22 +354,24 @@ fn timeline_duration(timeline: &TimelineConfiguration) -> f64 {
 }
 
 fn ensure_timeline(config: &mut ProjectConfiguration) -> &mut TimelineConfiguration {
-    config.timeline.get_or_insert_with(|| TimelineConfiguration {
-        segments: Vec::new(),
-        main_track_gaps: Default::default(),
-        transitions: Vec::new(),
-        zoom_segments: Vec::new(),
-        scene_segments: Vec::new(),
-        mask_segments: Vec::new(),
-        text_segments: Vec::new(),
-        caption_segments: Vec::new(),
-        keyboard_segments: Vec::new(),
-        audio_segments: Vec::new(),
-        style_segments: Vec::new(),
-        image_segments: Vec::new(),
-        shape_segments: Vec::new(),
-        camera3d_segments: Vec::new(),
-    })
+    config
+        .timeline
+        .get_or_insert_with(|| TimelineConfiguration {
+            segments: Vec::new(),
+            main_track_gaps: Default::default(),
+            transitions: Vec::new(),
+            zoom_segments: Vec::new(),
+            scene_segments: Vec::new(),
+            mask_segments: Vec::new(),
+            text_segments: Vec::new(),
+            caption_segments: Vec::new(),
+            keyboard_segments: Vec::new(),
+            audio_segments: Vec::new(),
+            style_segments: Vec::new(),
+            image_segments: Vec::new(),
+            shape_segments: Vec::new(),
+            camera3d_segments: Vec::new(),
+        })
 }
 
 fn parse_hex_rgb(hex: &str) -> Option<[u16; 3]> {
@@ -383,7 +385,11 @@ fn parse_hex_rgb(hex: &str) -> Option<[u16; 3]> {
     Some([r, g, b])
 }
 
-fn delete_timeline_range(segments: &mut Vec<TimelineSegment>, range_start: f64, range_end: f64) -> bool {
+fn delete_timeline_range(
+    segments: &mut Vec<TimelineSegment>,
+    range_start: f64,
+    range_end: f64,
+) -> bool {
     if !range_start.is_finite() || !range_end.is_finite() || range_end <= range_start + 0.05 {
         return false;
     }
@@ -1036,8 +1042,8 @@ pub async fn run_ai_edit_with_api(
     }
 
     let path = PathBuf::from(&project_path);
-    let mut config = ProjectConfiguration::load(&path)
-        .map_err(|e| format!("无法读取当前工程配置：{e}"))?;
+    let mut config =
+        ProjectConfiguration::load(&path).map_err(|e| format!("无法读取当前工程配置：{e}"))?;
     let before_json =
         serde_json::to_string(&config).map_err(|e| format!("工程配置序列化失败：{e}"))?;
 
@@ -1083,7 +1089,11 @@ pub async fn run_ai_edit_with_api(
 
     if !status.is_success() {
         let preview: String = body.chars().take(240).collect();
-        return Err(format!("大模型接口返回错误（HTTP {}）：{}", status.as_u16(), preview));
+        return Err(format!(
+            "大模型接口返回错误（HTTP {}）：{}",
+            status.as_u16(),
+            preview
+        ));
     }
 
     let parsed: serde_json::Value =
@@ -1093,8 +1103,8 @@ pub async fn run_ai_edit_with_api(
         .ok_or_else(|| "大模型返回中缺少 choices[0].message.content 字段。".to_string())?;
 
     let json_text = extract_json_object(content)?;
-    let plan: AiEditPlan = serde_json::from_str(&json_text)
-        .map_err(|e| format!("解析 AI 剪辑动作计划失败：{e}"))?;
+    let plan: AiEditPlan =
+        serde_json::from_str(&json_text).map_err(|e| format!("解析 AI 剪辑动作计划失败：{e}"))?;
 
     let applied_actions = apply_actions(&mut config, plan.actions, &request.bookmarks);
     let after_json =
@@ -1118,8 +1128,7 @@ pub async fn run_ai_edit_with_api(
 }
 
 fn resolve_cli_binary() -> Result<String, String> {
-    let status = cap_cli_install::status()
-        .map_err(|e| format!("无法定位内置命令行工具：{e}"))?;
+    let status = cap_cli_install::status().map_err(|e| format!("无法定位内置命令行工具：{e}"))?;
     if status.installed && Path::new(&status.shim_path).exists() {
         return Ok(status.shim_path);
     }
@@ -1159,8 +1168,8 @@ pub async fn run_ai_edit_with_cli_agent(
     let proj_dir = PathBuf::from(&project_path);
     let config_file = proj_dir.join("project-config.json");
     let backup_bytes = std::fs::read(&config_file).ok();
-    let before_config = ProjectConfiguration::load(&proj_dir)
-        .map_err(|e| format!("无法读取当前工程配置：{e}"))?;
+    let before_config =
+        ProjectConfiguration::load(&proj_dir).map_err(|e| format!("无法读取当前工程配置：{e}"))?;
     let before_json =
         serde_json::to_string(&before_config).map_err(|e| format!("配置序列化失败：{e}"))?;
 
@@ -1245,7 +1254,9 @@ pub async fn run_ai_edit_with_cli_agent(
     };
 
     let applied_actions = if changed {
-        vec![format!("已通过 {agent_name} + 简库 CLI 写入工程配置并校验通过")]
+        vec![format!(
+            "已通过 {agent_name} + 简库 CLI 写入工程配置并校验通过"
+        )]
     } else {
         Vec::new()
     };

@@ -7,6 +7,7 @@ import {
 	For,
 	Match,
 	Show,
+	Suspense,
 	Switch,
 } from "solid-js";
 import { listSystemFonts } from "~/utils/fonts";
@@ -39,88 +40,99 @@ export function MaterialsTools(props: {
 	};
 
 	return (
-		<Switch>
-			<Match when={props.category === "audio"}>
-				<AudioLibraryPanel mode={audioMode()} onClose={props.onClose} />
-			</Match>
-			<Match when={props.category === "text"}>
-				<TextMaterials />
-			</Match>
-			<Match when={props.category === "graphics"}>
-				<Button
-					variant="gray"
-					disabled={editorState.importingImage}
-					onClick={() => timelineCommands.addTrackContent("image")}
-				>
-					{localize("导入图片")}
-				</Button>
-				<Button
-					variant="gray"
-					onClick={() => timelineCommands.addTrackContent("mask")}
-				>
-					{localize("添加遮罩")}
-				</Button>
-				<SectionLabel name={localize("标注形状")} />
-				<div class="grid grid-cols-2 gap-1.5">
-					<For each={SHAPE_KINDS}>
-						{(shape) => (
-							<Button
-								variant="gray"
-								onClick={() =>
-									timelineCommands.addTrackContent("shape", 3, { shape })
-								}
-							>
-								{localize(shapeKindLabel(shape))}
-							</Button>
-						)}
-					</For>
-				</div>
-			</Match>
-			<Match when={props.category === "motion"}>
-				<Show
-					when={
-						meta().hasRecordedCursorData &&
-						!project.timeline?.zoomSegments.length
-					}
-				>
+		<Suspense
+			fallback={
+				<p class="px-1 py-2 text-[11px] text-ed-text-3">
+					{localize("正在加载素材…")}
+				</p>
+			}
+		>
+			<Switch>
+				<Match when={props.category === "audio"}>
+					<AudioLibraryPanel mode={audioMode()} onClose={props.onClose} />
+				</Match>
+				<Match when={props.category === "text"}>
+					<TextMaterials />
+				</Match>
+				<Match when={props.category === "graphics"}>
 					<Button
 						variant="gray"
-						disabled={editorState.timeline.generatingAutoZoom}
-						onClick={() => void timelineCommands.generateAutoZoom()}
+						disabled={editorState.importingImage}
+						onClick={() => timelineCommands.addTrackContent("image")}
 					>
-						{localize("生成全片自动缩放")}
+						{localize("导入图片")}
 					</Button>
-				</Show>
-				<Button
-					variant="gray"
-					onClick={() => void timelineCommands.addZoomAtPlayhead("auto")}
-				>
-					{localize("添加跟随光标的缩放")}
-				</Button>
-				<Button
-					variant="gray"
-					onClick={() =>
-						void timelineCommands.addZoomAtPlayhead({
-							manual: { x: 0.5, y: 0.5 },
-						})
-					}
-				>
-					{localize("添加固定焦点缩放")}
-				</Button>
-				<Button variant="gray" onClick={() => projectActions.addCamera3DShot()}>
-					{localize("添加 3D 镜头")}
-				</Button>
-				<Button
-					variant="gray"
-					onClick={() => timelineCommands.addTrackContent("style")}
-				>
-					{localize("添加样式片段")}
-				</Button>
-			</Match>
-			<Match when={props.category === "transitions"}>
-				<TransitionMaterials />
-			</Match>
-		</Switch>
+					<Button
+						variant="gray"
+						onClick={() => timelineCommands.addTrackContent("mask")}
+					>
+						{localize("添加遮罩")}
+					</Button>
+					<SectionLabel name={localize("标注形状")} />
+					<div class="grid grid-cols-2 gap-1.5">
+						<For each={SHAPE_KINDS}>
+							{(shape) => (
+								<Button
+									variant="gray"
+									onClick={() =>
+										timelineCommands.addTrackContent("shape", 3, { shape })
+									}
+								>
+									{localize(shapeKindLabel(shape))}
+								</Button>
+							)}
+						</For>
+					</div>
+				</Match>
+				<Match when={props.category === "motion"}>
+					<Show
+						when={
+							meta().hasRecordedCursorData &&
+							!project.timeline?.zoomSegments.length
+						}
+					>
+						<Button
+							variant="gray"
+							disabled={editorState.timeline.generatingAutoZoom}
+							onClick={() => void timelineCommands.generateAutoZoom()}
+						>
+							{localize("生成全片自动缩放")}
+						</Button>
+					</Show>
+					<Button
+						variant="gray"
+						onClick={() => void timelineCommands.addZoomAtPlayhead("auto")}
+					>
+						{localize("添加跟随光标的缩放")}
+					</Button>
+					<Button
+						variant="gray"
+						onClick={() =>
+							void timelineCommands.addZoomAtPlayhead({
+								manual: { x: 0.5, y: 0.5 },
+							})
+						}
+					>
+						{localize("添加固定焦点缩放")}
+					</Button>
+					<Button
+						variant="gray"
+						onClick={() => projectActions.addCamera3DShot()}
+					>
+						{localize("添加 3D 镜头")}
+					</Button>
+					<Button
+						variant="gray"
+						onClick={() => timelineCommands.addTrackContent("style")}
+					>
+						{localize("添加样式片段")}
+					</Button>
+				</Match>
+				<Match when={props.category === "transitions"}>
+					<TransitionMaterials />
+				</Match>
+			</Switch>
+		</Suspense>
 	);
 }
 

@@ -18,6 +18,7 @@ import IconCapChevronDown from "~icons/cap/chevron-down";
 import IconCapCircleCheck from "~icons/cap/circle-check";
 import { useEditorContext } from "./context";
 import {
+	applyLingerDurationToKeyboardSegments,
 	generateForStableKeyboardTimeline,
 	keyboardTimelineSignature,
 } from "./keyboard-timing";
@@ -70,6 +71,7 @@ export function KeyboardTab(_props: {
 		editorState,
 		setEditorState,
 		flushProjectConfig,
+		totalDuration,
 	} = useEditorContext();
 
 	const getSetting = <K extends keyof KeyboardSettings>(
@@ -300,7 +302,22 @@ export function KeyboardTab(_props: {
 						>
 							<Slider
 								value={[Math.round(getSetting("lingerDuration") * 10)]}
-								onChange={(v) => updateSetting("lingerDuration", v[0] / 10)}
+								onChange={(v) => {
+									const nextLinger = v[0] / 10;
+									batch(() => {
+										updateSetting("lingerDuration", nextLinger);
+										const segments = project.timeline?.keyboardSegments;
+										if (segments && segments.length > 0) {
+											const updated = structuredClone(segments);
+											applyLingerDurationToKeyboardSegments(
+												updated,
+												nextLinger,
+												totalDuration(),
+											);
+											setProject("timeline", "keyboardSegments", updated);
+										}
+									});
+								}}
 								minValue={5}
 								maxValue={60}
 								step={1}
@@ -551,15 +568,23 @@ export function KeyboardTab(_props: {
 										value={seg().start.toFixed(2)}
 										step="0.1"
 										min={0}
-										onChange={(e) =>
+										max={Math.max(0, seg().end - 0.1)}
+										onChange={(e) => {
+											const parsed = Number.parseFloat(e.target.value);
+											if (!Number.isFinite(parsed)) return;
+											const current = seg();
+											const clamped = Math.max(
+												0,
+												Math.min(parsed, Math.max(0, current.end - 0.1)),
+											);
 											setProject(
 												"timeline",
 												"keyboardSegments",
 												selectedIndex(),
 												"start",
-												Number.parseFloat(e.target.value),
-											)
-										}
+												Math.round(clamped * 1000) / 1000,
+											);
+										}}
 									/>
 								</Subfield>
 								<Subfield name={localize("End Time")}>
@@ -568,16 +593,28 @@ export function KeyboardTab(_props: {
 										class="w-24"
 										value={seg().end.toFixed(2)}
 										step="0.1"
-										min={seg().start}
-										onChange={(e) =>
+										min={seg().start + 0.1}
+										max={totalDuration()}
+										onChange={(e) => {
+											const parsed = Number.parseFloat(e.target.value);
+											if (!Number.isFinite(parsed)) return;
+											const current = seg();
+											const maxEnd = Math.max(
+												current.start + 0.1,
+												totalDuration(),
+											);
+											const clamped = Math.max(
+												current.start + 0.1,
+												Math.min(parsed, maxEnd),
+											);
 											setProject(
 												"timeline",
 												"keyboardSegments",
 												selectedIndex(),
 												"end",
-												Number.parseFloat(e.target.value),
-											)
-										}
+												Math.round(clamped * 1000) / 1000,
+											);
+										}}
 									/>
 								</Subfield>
 								<Subfield name={localize("Display Text")}>

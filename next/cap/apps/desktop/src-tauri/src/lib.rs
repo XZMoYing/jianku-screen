@@ -2,6 +2,7 @@
 
 pub const APPLICATION_IDENTIFIER: &str = "com.jianku.screen.next";
 
+mod ai_edit;
 mod api;
 mod audio;
 mod audio_library;
@@ -14,13 +15,12 @@ mod camera_legacy;
 #[cfg(target_os = "macos")]
 mod camera_native;
 mod captions;
-mod ai_edit;
-mod cloud_asr;
 mod capture_preview;
 mod capture_style;
 mod clean_capture;
 mod cli;
 mod clip_thumbnails;
+mod cloud_asr;
 mod crash_sentinel;
 mod deeplink_actions;
 mod desktop_wallpaper;

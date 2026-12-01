@@ -113,7 +113,7 @@ export function AudioLibraryPanel(props: {
 
 	const categories = createMemo(() => {
 		const grouped = new Map<string, LibraryTrack[]>();
-		for (const track of library() ?? []) {
+		for (const track of library.latest ?? []) {
 			const list = grouped.get(track.category) ?? [];
 			list.push(track);
 			grouped.set(track.category, list);

@@ -221,6 +221,7 @@ export default function CaptureAppearance(props: {
 							</div>
 							<MotionSwitch
 								value={tab()}
+								kind="subpage"
 								order={["background", "camera", "audio", "cursor"]}
 							>
 								{(panel) => (
