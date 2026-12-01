@@ -1098,8 +1098,15 @@ export const MOTION_EASINGS: Camera3DMotionEasing[] = [
 	NATURAL_MOTION_EASING,
 	{ id: "linear", label: "Linear", out: [0, 0], in: [1, 1] },
 	{ id: "smooth", label: "Smooth", out: [0.65, 0], in: [0.35, 1] },
-	{ id: "easeIn", label: "Ease in", out: [0.32, 0], in: [1, 1] },
-	{ id: "easeOut", label: "Ease out", out: [0, 0], in: [0.68, 1] },
+	{ id: "easeIn", label: "Ease in", out: [0.12, 0], in: [0.39, 0] },
+	{ id: "quadIn", label: "二次方缓入", out: [0.11, 0], in: [0.5, 0] },
+	{ id: "cubicIn", label: "三次方缓入", out: [0.32, 0], in: [0.67, 0] },
+	{ id: "easeOut", label: "Ease out", out: [0.61, 1], in: [0.88, 1] },
+	{ id: "quadOut", label: "二次方缓出", out: [0.5, 1], in: [0.89, 1] },
+	{ id: "cubicOut", label: "三次方缓出", out: [0.33, 1], in: [0.68, 1] },
+	{ id: "easeInOut", label: "缓动", out: [0.37, 0], in: [0.63, 1] },
+	{ id: "quadInOut", label: "二次方缓动", out: [0.45, 0], in: [0.55, 1] },
+	{ id: "backOut", label: "回弹离开", out: [0.34, 1.56], in: [0.64, 1] },
 ];
 
 export const LINEAR_MOTION_EASING = MOTION_EASINGS[1];

@@ -521,6 +521,7 @@ export function PlayerContent(props: {
 				</div>
 			</div>
 			<PreviewCanvas
+				fullscreen={props.fullscreen || props.fullscreenBusy}
 				onPreviewMouseDown={(event) => {
 					if (event.button === 0) setPreviewPointerDown(true);
 				}}
@@ -693,6 +694,7 @@ const gridStyle = {
 };
 
 function PreviewCanvas(props: {
+	fullscreen?: boolean;
 	onPreviewMouseDown: (event: MouseEvent) => void;
 }) {
 	const preparing = usePreparingEditor();
@@ -884,7 +886,10 @@ function PreviewCanvas(props: {
 					<Show when={canvasControls()} keyed>
 						{(_controls) => (
 							<canvas
-								class="rounded-md shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35),0_0_0_0.5px_rgba(0,0,0,0.12)]"
+								class={cx(
+									!props.fullscreen &&
+										"rounded-md shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35),0_0_0_0.5px_rgba(0,0,0,0.12)]",
+								)}
 								style={{
 									width: `${size().width}px`,
 									height: `${size().height}px`,

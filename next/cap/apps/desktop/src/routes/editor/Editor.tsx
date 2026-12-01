@@ -958,7 +958,10 @@ function Inner(props: {
 		>
 			<div
 				class="relative flex flex-col flex-1 min-h-0"
-				classList={{ "jk-editor-preview-fullscreen": previewFullscreen() }}
+				classList={{
+					"jk-editor-preview-fullscreen":
+						previewFullscreen() || fullscreenBusy(),
+				}}
 				aria-busy={!editorReady() && !preparingSession?.handoffFailed()}
 			>
 				<div class="jk-preview-chrome contents" inert={previewFullscreen()}>

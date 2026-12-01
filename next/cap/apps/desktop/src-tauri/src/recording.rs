@@ -6625,6 +6625,7 @@ fn generate_zoom_segments_from_clicks_impl(
             glide_speed: 0.5,
             instant_animation: false,
             edge_snap_ratio: 0.25,
+            easing: Default::default(),
         })
         .collect()
 }

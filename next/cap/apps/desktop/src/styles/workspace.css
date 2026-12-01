@@ -232,16 +232,17 @@
 }
 .jk-stage-canvas {
 	position: relative;
-	display: grid;
-	place-items: center;
-	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: 1 1 0%;
+	min-width: 0;
 	min-height: 0;
 	margin: 12px 12px 6px;
 	padding: 16px;
 	border-radius: var(--jk-radius-sm);
 	background: var(--jk-well);
 	box-shadow: var(--jk-recess);
-	container-type: size;
 }
 .jk-stage-canvas::before {
 	content: "";
@@ -467,15 +468,30 @@
 }
 .jk-stage-rendered {
 	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
-	padding: 8px;
+	padding: 10px;
 }
-.jk-stage-gpu {
+.jk-stage-gpu,
+.jk-stage-poster {
 	display: block;
-	width: min(100cqw, calc(100cqh * var(--jk-preview-ratio, 1.6)));
-	height: min(100cqh, calc(100cqw / var(--jk-preview-ratio, 1.6)));
+	max-width: 100%;
+	max-height: 100%;
+	width: auto;
+	height: auto;
 	object-fit: contain;
+	border-radius: 6px;
+}
+.jk-stage-gpu[data-hidden="true"] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+	pointer-events: none;
 }
 .jk-preview-loading,
 .jk-preview-error {

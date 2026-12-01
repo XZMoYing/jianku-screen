@@ -79,6 +79,7 @@ import { recordedCursorFamily } from "./cursor-style";
 import { InspectorSections } from "./InspectorSections";
 import { ImageSegmentConfig } from "./image-segment-config";
 import { KeyboardTab } from "./KeyboardTab";
+import { MotionCurvePicker, ZOOM_EASING_OPTIONS } from "./MotionCurvePicker";
 import {
 	encodeMaskEffect,
 	getMaskEffect,
@@ -2802,6 +2803,34 @@ function ZoomSegmentConfig(props: {
 					</KTabs.Content>
 				</KTabs>
 			</Field>
+			<Field name={localize("动画曲线")}>
+				<MotionCurvePicker
+					value={
+						props.segment.instantAnimation
+							? "none"
+							: (props.segment.easing ?? "default")
+					}
+					options={ZOOM_EASING_OPTIONS}
+					onChange={(easing) => {
+						batch(() => {
+							setProject(
+								"timeline",
+								"zoomSegments",
+								props.segmentIndex,
+								"easing",
+								easing,
+							);
+							setProject(
+								"timeline",
+								"zoomSegments",
+								props.segmentIndex,
+								"instantAnimation",
+								easing === "none",
+							);
+						});
+					}}
+				/>
+			</Field>
 		</>
 	);
 }
@@ -2876,6 +2905,29 @@ function ZoomMultiSegmentConfig(props: {
 			}
 		});
 
+	const setAllEasings = (easing: NonNullable<ZoomSegment["easing"]>) =>
+		batch(() => {
+			for (const { index } of props.segments) {
+				setProject("timeline", "zoomSegments", index, "easing", easing);
+				setProject(
+					"timeline",
+					"zoomSegments",
+					index,
+					"instantAnimation",
+					easing === "none",
+				);
+			}
+		});
+
+	const sharedEasing = () => {
+		const values = props.segments.map((s) =>
+			s.segment.instantAnimation ? "none" : (s.segment.easing ?? "default"),
+		);
+		const [first, ...rest] = values;
+		if (!first) return null;
+		return rest.every((v) => v === first) ? first : null;
+	};
+
 	const setAllManualPositions = (pos: XY<number>) =>
 		batch(() => {
 			for (const { index } of props.segments)
@@ -2914,6 +2966,16 @@ function ZoomMultiSegmentConfig(props: {
 						maxValue={4.5}
 						step={0.001}
 						formatTooltip="x"
+					/>
+				</Field>
+				<Field
+					name={localize("动画曲线")}
+					badge={sharedEasing() === null ? localize("数值不一") : undefined}
+				>
+					<MotionCurvePicker
+						value={sharedEasing()}
+						options={ZOOM_EASING_OPTIONS}
+						onChange={setAllEasings}
 					/>
 				</Field>
 				<Field

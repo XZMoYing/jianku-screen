@@ -222,7 +222,19 @@ function deleteTrackLane<T extends { track?: number }>(
 		});
 }
 
-import { useEditorShortcuts } from "../useEditorShortcuts";
+import {
+	type AttributeClipboardPayload,
+	copyTimelineAttributes,
+	copyTimelineElements,
+	type ElementClipboardPayload,
+	pasteTimelineAttributes,
+	pasteTimelineElements,
+	TRACK_TYPE_LABELS,
+} from "../timeline-clipboard";
+import {
+	editorShortcutBlocked,
+	useEditorShortcuts,
+} from "../useEditorShortcuts";
 
 export function Timeline(props: {
 	inactive?: boolean;
@@ -1198,6 +1210,122 @@ export function Timeline(props: {
 		delete: () => (props.inactive ? false : timelineCommands.deleteSelection()),
 		selectAll: () => (props.inactive ? false : timelineCommands.selectTrack()),
 		deselect: () => (props.inactive ? false : timelineCommands.deselect()),
+	});
+
+	let copiedElements: ElementClipboardPayload | null = null;
+	let copiedAttributes: AttributeClipboardPayload | null = null;
+
+	createEventListener(window, "keydown", (event: KeyboardEvent) => {
+		if (props.inactive || editorShortcutBlocked(event)) return;
+		const mod = event.metaKey || event.ctrlKey;
+		if (!mod || event.altKey) return;
+		const code = event.code;
+		if (code !== "KeyC" && code !== "KeyV") return;
+
+		const timeline = project.timeline;
+		if (!timeline) return;
+
+		if (code === "KeyC" && !event.shiftKey) {
+			const payload = copyTimelineElements(
+				timeline,
+				editorState.timeline.selection,
+			);
+			if (!payload) return;
+			event.preventDefault();
+			copiedElements = payload;
+			const label = localize(TRACK_TYPE_LABELS[payload.type]);
+			toast.success(
+				localize("已复制 {count} 个{track}元素", {
+					count: payload.segments.length,
+					track: label,
+				}),
+			);
+			return;
+		}
+
+		if (code === "KeyV" && !event.shiftKey) {
+			const payload = copiedElements;
+			if (!payload) return;
+			event.preventDefault();
+			let pastedResult: ReturnType<typeof pasteTimelineElements> = null;
+			setProject(
+				produce((draft) => {
+					if (!draft.timeline) return;
+					pastedResult = pasteTimelineElements(
+						draft.timeline,
+						payload,
+						editorState.playbackTime,
+						totalDuration(),
+					);
+				}),
+			);
+			if (pastedResult) {
+				const result = pastedResult as NonNullable<
+					ReturnType<typeof pasteTimelineElements>
+				>;
+				setEditorState("timeline", "tracks", result.type, true);
+				setEditorState("timeline", "selection", {
+					type: result.type,
+					indices: result.indices,
+				} as typeof editorState.timeline.selection);
+				toast.success(
+					localize("已粘贴 {count} 个{track}元素", {
+						count: result.indices.length,
+						track: localize(TRACK_TYPE_LABELS[result.type]),
+					}),
+				);
+			}
+			return;
+		}
+
+		if (code === "KeyC" && event.shiftKey) {
+			const payload = copyTimelineAttributes(
+				timeline,
+				editorState.timeline.selection,
+			);
+			if (!payload) return;
+			event.preventDefault();
+			copiedAttributes = payload;
+			toast.success(
+				localize("已复制{track}属性", {
+					track: localize(TRACK_TYPE_LABELS[payload.type]),
+				}),
+			);
+			return;
+		}
+
+		if (code === "KeyV" && event.shiftKey) {
+			const attrs = copiedAttributes;
+			if (!attrs) return;
+			event.preventDefault();
+			let outcome: ReturnType<typeof pasteTimelineAttributes> = {
+				appliedCount: 0,
+			};
+			setProject(
+				produce((draft) => {
+					if (!draft.timeline) return;
+					outcome = pasteTimelineAttributes(
+						draft.timeline,
+						attrs,
+						editorState.timeline.selection,
+					);
+				}),
+			);
+			if (outcome.mismatch) {
+				toast.error(
+					localize("请选择同类型（{track}）元素后再粘贴属性", {
+						track: localize(TRACK_TYPE_LABELS[outcome.mismatch.from]),
+					}),
+				);
+			} else if (outcome.appliedCount > 0) {
+				toast.success(
+					localize("已向 {count} 个{track}元素粘贴属性", {
+						count: outcome.appliedCount,
+						track: localize(TRACK_TYPE_LABELS[attrs.type]),
+					}),
+				);
+			}
+		}
 	});
 
 	const generateCaptionsFromTrack = async () => {

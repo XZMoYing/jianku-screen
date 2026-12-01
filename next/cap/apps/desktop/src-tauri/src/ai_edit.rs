@@ -502,6 +502,7 @@ fn apply_actions(
                         glide_speed: 0.5,
                         instant_animation: false,
                         edge_snap_ratio: 0.25,
+                        easing: Default::default(),
                     });
                     tl.zoom_segments.sort_by(|a, b| a.start.total_cmp(&b.start));
                     applied.push(format!("添加缩放片段 {s:.1}s–{e:.1}s（{amt:.1}x）"));
@@ -874,6 +875,7 @@ fn apply_actions(
                                 glide_speed: 0.5,
                                 instant_animation: false,
                                 edge_snap_ratio: 0.25,
+                                easing: Default::default(),
                             });
                             added += 1;
                         }

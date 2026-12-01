@@ -1,5 +1,4 @@
 import { Collapsible as KCollapsible } from "@kobalte/core/collapsible";
-import { Select as KSelect } from "@kobalte/core/select";
 import { createEventListenerMap } from "@solid-primitives/event-listener";
 import { cx } from "cva";
 import {
@@ -14,7 +13,6 @@ import {
 	onCleanup,
 	type ParentProps,
 	Show,
-	type ValidComponent,
 } from "solid-js";
 import { produce } from "solid-js/store";
 import { ChoiceSelect } from "~/components/ChoiceSelect";
@@ -26,6 +24,7 @@ import IconLucideArrowRight from "~icons/lucide/arrow-right";
 import IconLucideFlipHorizontal2 from "~icons/lucide/flip-horizontal-2";
 import IconLucideFlipVertical2 from "~icons/lucide/flip-vertical-2";
 import { FPS, useEditorContext } from "./context";
+import { type MotionCurveOption, MotionCurvePicker } from "./MotionCurvePicker";
 import {
 	ANGLE_PRESETS,
 	anglePresetMotion,
@@ -39,7 +38,6 @@ import {
 	type Camera3DBlurMode,
 	type Camera3DBlurScalarKey,
 	type Camera3DFlipAxis,
-	type Camera3DMotionEasing,
 	type Camera3DMotionTemplate,
 	type Camera3DProperties,
 	type Camera3DPropertyKey,
@@ -62,16 +60,7 @@ import {
 	maxAutoCamera3DShots,
 	setMotion,
 } from "./three-d";
-import {
-	EditorButton,
-	Field,
-	MenuItem,
-	MenuItemList,
-	PopperContent,
-	Slider,
-	Subfield,
-	topSlideAnimateClasses,
-} from "./ui";
+import { EditorButton, Field, Slider, Subfield } from "./ui";
 
 export const camera3DShotSummary = (segment: Camera3DSegment) =>
 	localize("3D 镜头 · {name} · {duration}", {
@@ -80,6 +69,43 @@ export const camera3DShotSummary = (segment: Camera3DSegment) =>
 			seconds: (segment.end - segment.start).toFixed(1),
 		}),
 	});
+
+const CAMERA3D_CURVE_PATHS: Record<string, string> = {
+	natural: "M 6 28 C 14 28, 18 5, 29 5 C 34 5, 37 7, 42 6",
+	linear: "M 6 28 L 42 6",
+	smooth: "M 6 28 C 27 28, 21 6, 42 6",
+	easeIn: "M 6 28 C 16 28, 28 20, 42 6",
+	quadIn: "M 6 28 C 20 28, 30 22, 42 6",
+	cubicIn: "M 6 28 C 26 28, 34 26, 42 6",
+	easeOut: "M 6 28 C 18 14, 30 6, 42 6",
+	quadOut: "M 6 28 C 16 12, 28 6, 42 6",
+	cubicOut: "M 6 28 C 12 8, 22 6, 42 6",
+	easeInOut: "M 6 28 C 18 28, 28 6, 42 6",
+	quadInOut: "M 6 28 C 22 28, 26 6, 42 6",
+	backOut: "M 6 28 C 11 4, 24 2, 42 6",
+};
+
+const CAMERA3D_CURVE_LABELS: Record<string, string> = {
+	natural: "默认弹簧",
+	linear: "线性",
+	smooth: "三次方缓动",
+	easeIn: "缓入",
+	quadIn: "二次方缓入",
+	cubicIn: "三次方缓入",
+	easeOut: "缓出",
+	quadOut: "二次方缓出",
+	cubicOut: "三次方缓出",
+	easeInOut: "缓动",
+	quadInOut: "二次方缓动",
+	backOut: "回弹离开",
+};
+
+const CAMERA3D_CURVE_OPTIONS: ReadonlyArray<MotionCurveOption<string>> =
+	MOTION_EASINGS.map((easing) => ({
+		id: easing.id,
+		label: CAMERA3D_CURVE_LABELS[easing.id] ?? easing.label,
+		svgPath: CAMERA3D_CURVE_PATHS[easing.id] ?? "M 6 28 L 42 6",
+	}));
 
 const LOOK_TILE_HEIGHT = 62;
 const POSE_CARD_HEIGHT = 104;
@@ -985,59 +1011,16 @@ export function Camera3DShotPanel(props: {
 				open={advancedOpen()}
 				onOpenChange={setAdvancedOpen}
 			>
-				<Field inline name={localize("Motion style")} disabled={isStill()}>
-					<div class="w-40">
-						<KSelect<Camera3DMotionEasing>
-							options={MOTION_EASINGS}
-							optionValue="id"
-							optionTextValue="label"
-							value={motionEasing()}
-							onChange={(option) => {
-								if (option) writeMotion(startPose(), endPose(), option);
-							}}
-							// A still shot has no span to shape, and nowhere to store a
-							// curve, so the picker would silently snap back.
-							disabled={isStill()}
-							disallowEmptySelection
-							itemComponent={(itemProps) => (
-								<MenuItem<typeof KSelect.Item>
-									as={KSelect.Item}
-									item={itemProps.item}
-								>
-									<KSelect.ItemLabel class="flex-1">
-										{localize(itemProps.item.rawValue.label)}
-									</KSelect.ItemLabel>
-								</MenuItem>
-							)}
-						>
-							<KSelect.Trigger class="flex flex-row gap-1.5 items-center px-2 w-full h-[26px] rounded-[7px] transition-colors bg-ed-ctl hover:bg-ed-ctl-hover outline-hidden disabled:text-ed-text-3">
-								<KSelect.Value<Camera3DMotionEasing> class="flex-1 text-[12px] text-left truncate text-ed-text-1 font-normal">
-									{(state) => (
-										<span>{localize(state.selectedOption().label)}</span>
-									)}
-								</KSelect.Value>
-								<KSelect.Icon<ValidComponent>
-									as={(iconProps) => (
-										<IconCapChevronDown
-											{...iconProps}
-											class="size-3.5 shrink-0 transform transition-transform data-expanded:rotate-180 text-ed-text-3"
-										/>
-									)}
-								/>
-							</KSelect.Trigger>
-							<KSelect.Portal>
-								<PopperContent<typeof KSelect.Content>
-									as={KSelect.Content}
-									class={cx(topSlideAnimateClasses, "z-50")}
-								>
-									<MenuItemList<typeof KSelect.Listbox>
-										class="overflow-y-auto max-h-32"
-										as={KSelect.Listbox}
-									/>
-								</PopperContent>
-							</KSelect.Portal>
-						</KSelect>
-					</div>
+				<Field name={localize("动画曲线")} disabled={isStill()}>
+					<MotionCurvePicker
+						value={motionEasing().id}
+						options={CAMERA3D_CURVE_OPTIONS}
+						disabled={isStill()}
+						onChange={(id) => {
+							const option = MOTION_EASINGS.find((e) => e.id === id);
+							if (option) writeMotion(startPose(), endPose(), option);
+						}}
+					/>
 				</Field>
 				<Field inline name={localize("与前一镜头衔接")}>
 					<ChoiceSelect

@@ -1269,6 +1269,25 @@ pub enum GlideDirection {
     Down,
 }
 
+#[derive(Type, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ZoomEasing {
+    #[default]
+    Default,
+    None,
+    EaseIn,
+    QuadIn,
+    CubicIn,
+    EaseOut,
+    QuadOut,
+    CubicOut,
+    EaseInOut,
+    QuadInOut,
+    CubicInOut,
+    BackOut,
+    Linear,
+}
+
 #[derive(Type, Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ZoomSegment {
@@ -1288,6 +1307,8 @@ pub struct ZoomSegment {
     pub instant_animation: bool,
     #[serde(default = "ZoomSegment::default_edge_snap_ratio")]
     pub edge_snap_ratio: f64,
+    #[serde(default)]
+    pub easing: ZoomEasing,
 }
 
 #[derive(Type, Serialize, Deserialize, Clone, Debug)]

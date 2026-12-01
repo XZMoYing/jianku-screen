@@ -1,5 +1,6 @@
 import { Popover } from "@kobalte/core/popover";
 import { createEventListenerMap } from "@solid-primitives/event-listener";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { cx } from "cva";
 import {
 	batch,
@@ -18,7 +19,7 @@ import {
 	Switch,
 } from "solid-js";
 import { t as localize } from "~/utils/i18n";
-import type { TimelineSegment } from "~/utils/tauri";
+import { commands, type TimelineSegment } from "~/utils/tauri";
 import IconLucideArrowLeftToLine from "~icons/lucide/arrow-left-to-line";
 import IconLucideArrowRightToLine from "~icons/lucide/arrow-right-to-line";
 import IconLucideMousePointerBan from "~icons/lucide/mouse-pointer-ban";
@@ -175,6 +176,238 @@ function formatTime(totalSeconds: number): string {
 	} else {
 		return `${seconds}s`;
 	}
+}
+
+const FILMSTRIP_TILE_WIDTH = 84;
+const FILMSTRIP_BUCKET_SECONDS = 0.5;
+const FILMSTRIP_MAX_CONCURRENT = 3;
+
+const clipThumbUrlCache = new Map<string, string>();
+const clipThumbInFlight = new Map<string, Promise<string | null>>();
+const clipThumbQueue: Array<() => void> = [];
+let clipThumbActiveCount = 0;
+
+function runClipThumbTask<T>(fn: () => Promise<T>): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const start = () => {
+			clipThumbActiveCount += 1;
+			fn()
+				.then(resolve, reject)
+				.finally(() => {
+					clipThumbActiveCount -= 1;
+					const next = clipThumbQueue.shift();
+					if (next) next();
+				});
+		};
+		if (clipThumbActiveCount < FILMSTRIP_MAX_CONCURRENT) {
+			start();
+		} else {
+			clipThumbQueue.push(start);
+		}
+	});
+}
+
+function requestClipThumbnail(
+	projectKey: string,
+	recordingSegment: number,
+	sourceTime: number,
+): Promise<string | null> {
+	const quantized = Math.max(
+		0,
+		Math.round(sourceTime / FILMSTRIP_BUCKET_SECONDS) *
+			FILMSTRIP_BUCKET_SECONDS,
+	);
+	const cacheKey = `${projectKey}:${recordingSegment}:${Math.round(quantized * 1000)}`;
+	const cached = clipThumbUrlCache.get(cacheKey);
+	if (cached) return Promise.resolve(cached);
+	const existing = clipThumbInFlight.get(cacheKey);
+	if (existing) return existing;
+	if (typeof commands?.getClipThumbnail !== "function") {
+		return Promise.resolve(null);
+	}
+	const task = runClipThumbTask(async () => {
+		try {
+			const filePath = await commands.getClipThumbnail(
+				recordingSegment,
+				quantized,
+			);
+			const url = convertFileSrc(filePath);
+			clipThumbUrlCache.set(cacheKey, url);
+			return url;
+		} catch {
+			return null;
+		} finally {
+			clipThumbInFlight.delete(cacheKey);
+		}
+	});
+	clipThumbInFlight.set(cacheKey, task);
+	return task;
+}
+
+function FilmstripTile(props: {
+	projectKey: string;
+	recordingSegment: number;
+	sourceTime: number;
+	leftPx: number;
+	widthPx: number;
+}) {
+	const [url, setUrl] = createSignal<string | null>(null);
+
+	createEffect(() => {
+		let cancelled = false;
+		const key = props.projectKey;
+		const seg = props.recordingSegment;
+		const t = props.sourceTime;
+		const quantized = Math.max(
+			0,
+			Math.round(t / FILMSTRIP_BUCKET_SECONDS) * FILMSTRIP_BUCKET_SECONDS,
+		);
+		const cacheKey = `${key}:${seg}:${Math.round(quantized * 1000)}`;
+		const cached = clipThumbUrlCache.get(cacheKey);
+		if (cached) {
+			setUrl(cached);
+			return;
+		}
+		void requestClipThumbnail(key, seg, t).then((resolved) => {
+			if (!cancelled && resolved) setUrl(resolved);
+		});
+		onCleanup(() => {
+			cancelled = true;
+		});
+	});
+
+	return (
+		<div
+			class="jk-clip-filmstrip-tile"
+			style={{
+				left: `${props.leftPx}px`,
+				width: `${props.widthPx}px`,
+			}}
+		>
+			<Show when={url()}>
+				{(src) => (
+					<img
+						src={src()}
+						alt=""
+						loading="lazy"
+						decoding="async"
+						draggable={false}
+					/>
+				)}
+			</Show>
+		</div>
+	);
+}
+
+function ClipFilmstrip(props: {
+	segment: Pick<
+		TimelineSegment,
+		"start" | "end" | "timescale" | "recordingSegment"
+	>;
+	segmentOffset: number;
+	holds: ReadonlyArray<[number, number]>;
+}) {
+	const { editorInstance, editorState } = useEditorContext();
+	const { width } = useSegmentContext();
+	const { timelineBounds } = useTimelineContext();
+
+	const tiles = createMemo(() => {
+		const fullWidth = width();
+		if (!Number.isFinite(fullWidth) || fullWidth < 24) return [];
+		const timescale = props.segment.timescale > 0 ? props.segment.timescale : 1;
+		const sourceDuration = Math.max(0, props.segment.end - props.segment.start);
+		const heldDuration = props.holds.reduce(
+			(sum, [start, end]) => sum + Math.max(0, end - start),
+			0,
+		);
+		const outputDuration = sourceDuration / timescale + heldDuration;
+		if (outputDuration <= 0) return [];
+
+		const pxPerSec = fullWidth / outputDuration;
+		const transform = editorState.timeline.transform;
+		const viewStart = transform.position;
+		const viewEnd = viewStart + transform.zoom;
+		const overscanSec = 160 / Math.max(pxPerSec, 1);
+		const visStart = Math.max(0, viewStart - props.segmentOffset - overscanSec);
+		const visEnd = Math.min(
+			outputDuration,
+			viewEnd - props.segmentOffset + overscanSec,
+		);
+		if (visEnd <= visStart) return [];
+
+		const startPx = visStart * pxPerSec;
+		const endPx = visEnd * pxPerSec;
+		const firstIndex = Math.max(0, Math.floor(startPx / FILMSTRIP_TILE_WIDTH));
+		const lastIndex = Math.min(
+			Math.ceil(fullWidth / FILMSTRIP_TILE_WIDTH) - 1,
+			Math.ceil(endPx / FILMSTRIP_TILE_WIDTH),
+		);
+		const maxTiles = Math.max(
+			1,
+			Math.ceil(((timelineBounds.width ?? 1000) + 400) / FILMSTRIP_TILE_WIDTH) +
+				2,
+		);
+
+		const holdsRel = props.holds.map(([start, end]): [number, number] => [
+			start - props.segmentOffset,
+			end - props.segmentOffset,
+		]);
+		const sourceTimeAt = (outputTime: number) => {
+			let held = 0;
+			for (const [start, end] of holdsRel) {
+				if (outputTime >= end) held += end - start;
+				else if (outputTime > start) held += outputTime - start;
+				else break;
+			}
+			const effective = Math.max(0, outputTime - held);
+			return Math.min(
+				Math.max(
+					props.segment.start,
+					props.segment.start + effective * timescale,
+				),
+				Math.max(props.segment.start, props.segment.end - 0.05),
+			);
+		};
+
+		const list: Array<{
+			key: string;
+			leftPx: number;
+			widthPx: number;
+			sourceTime: number;
+		}> = [];
+		const endIdx = Math.min(lastIndex, firstIndex + maxTiles);
+		for (let idx = firstIndex; idx <= endIdx; idx += 1) {
+			const leftPx = idx * FILMSTRIP_TILE_WIDTH;
+			const tileW = Math.min(FILMSTRIP_TILE_WIDTH, fullWidth - leftPx);
+			if (tileW <= 1) break;
+			const centerOutputTime = (leftPx + tileW * 0.5) / pxPerSec;
+			const sourceTime = sourceTimeAt(centerOutputTime);
+			list.push({
+				key: `${idx}`,
+				leftPx,
+				widthPx: tileW,
+				sourceTime,
+			});
+		}
+		return list;
+	});
+
+	return (
+		<div class="jk-clip-filmstrip" aria-hidden="true">
+			<For each={tiles()}>
+				{(tile) => (
+					<FilmstripTile
+						projectKey={editorInstance?.path ?? "project"}
+						recordingSegment={props.segment.recordingSegment ?? 0}
+						sourceTime={tile.sourceTime}
+						leftPx={tile.leftPx}
+						widthPx={tile.widthPx}
+					/>
+				)}
+			</For>
+			<div class="jk-clip-filmstrip-scrim" />
+		</div>
+	);
 }
 
 const MAX_CANVAS_WIDTH = 2000;
@@ -396,7 +629,7 @@ function WaveformCanvas(props: {
 			ref={(el) => {
 				canvas = el;
 			}}
-			class="absolute bottom-0 h-[18px] pointer-events-none"
+			class="absolute bottom-0 z-[1] h-[18px] pointer-events-none jk-clip-waveform"
 			style={{ left: "0px", color: "var(--track-clip)" }}
 			height={CANVAS_HEIGHT}
 		/>
@@ -1673,6 +1906,12 @@ export function ClipTrack(props: Pick<ComponentProps<"div">, "ref">) {
 									}
 								}}
 							>
+								<ClipFilmstrip
+									segment={segment()}
+									segmentOffset={relativeSegment().start}
+									holds={segmentHolds()}
+								/>
+
 								{segment().timescale === 1 &&
 									!clipAudioMuted(segment()) &&
 									clipVolume(segment()) > 0 && (

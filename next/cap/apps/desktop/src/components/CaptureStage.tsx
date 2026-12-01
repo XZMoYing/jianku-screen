@@ -39,12 +39,12 @@ export default function CaptureStage(props: {
 	style: CaptureStyle | undefined;
 	cameraEnabled: boolean;
 }) {
-	let canvas!: HTMLCanvasElement;
-	let stageRef!: HTMLDivElement;
+	let liveCanvas!: HTMLCanvasElement;
 	const [playing, setPlaying] = createSignal(false);
 	const [error, setError] = createSignal("");
 	const [ready, setReady] = createSignal(false);
 	const [connected, setConnected] = createSignal(false);
+	const [posterUrl, setPosterUrl] = createSignal<string | null>(null);
 	const [visible, setVisible] = createSignal(
 		document.visibilityState === "visible",
 	);
@@ -57,7 +57,8 @@ export default function CaptureStage(props: {
 	let cachedImageData: ImageData | null = null;
 	let pendingBuffer: ArrayBuffer | undefined;
 	let drawRaf = 0;
-	let repaintRaf = 0;
+	let posterRevision = 0;
+	let currentBlobUrl: string | null = null;
 	let autoReconnectAttempted = false;
 
 	const config = () => {
@@ -67,25 +68,48 @@ export default function CaptureStage(props: {
 		return value;
 	};
 
+	const setBlobPoster = (url: string | null) => {
+		if (currentBlobUrl && currentBlobUrl !== url) {
+			URL.revokeObjectURL(currentBlobUrl);
+		}
+		currentBlobUrl = url;
+		setPosterUrl(url);
+	};
+
+	const capturePosterSnapshot = () => {
+		if (
+			disposed ||
+			!liveCanvas ||
+			liveCanvas.width <= 0 ||
+			liveCanvas.height <= 0
+		) {
+			return;
+		}
+		const rev = ++posterRevision;
+		if (typeof liveCanvas.toBlob === "function") {
+			liveCanvas.toBlob((blob) => {
+				if (disposed || rev !== posterRevision || !blob) return;
+				setBlobPoster(URL.createObjectURL(blob));
+			}, "image/png");
+		} else {
+			try {
+				setBlobPoster(liveCanvas.toDataURL("image/png"));
+			} catch {
+				// Ignore in non-canvas environments
+			}
+		}
+	};
+
 	const blitCachedFrame = () => {
 		if (disposed || !ctx || !cachedImageData) return;
 		if (
-			canvas.width !== cachedImageData.width ||
-			canvas.height !== cachedImageData.height
+			liveCanvas.width !== cachedImageData.width ||
+			liveCanvas.height !== cachedImageData.height
 		) {
-			canvas.width = cachedImageData.width;
-			canvas.height = cachedImageData.height;
+			liveCanvas.width = cachedImageData.width;
+			liveCanvas.height = cachedImageData.height;
 		}
 		ctx.putImageData(cachedImageData, 0, 0);
-	};
-
-	const requestRepaint = () => {
-		if (disposed || !cachedImageData || !ctx) return;
-		if (repaintRaf) return;
-		repaintRaf = requestAnimationFrame(() => {
-			repaintRaf = 0;
-			blitCachedFrame();
-		});
 	};
 
 	const drawPendingFrame = () => {
@@ -121,14 +145,16 @@ export default function CaptureStage(props: {
 		}
 
 		blitCachedFrame();
-		canvas.style.setProperty("--jk-preview-ratio", String(width / height));
+		if (!playing()) {
+			capturePosterSnapshot();
+		}
 		setReady(true);
 		setError("");
 		autoReconnectAttempted = false;
 		if (socket?.readyState === WebSocket.OPEN) {
 			socket.send("presented");
 		}
-		canvas.dispatchEvent(
+		liveCanvas.dispatchEvent(
 			new CustomEvent("preview-presented", {
 				detail: {
 					time: performance.now(),
@@ -213,43 +239,31 @@ export default function CaptureStage(props: {
 	createEffect(() => {
 		props.style;
 		props.cameraEnabled;
-		playing();
+		const isPlaying = playing();
 		visible();
+		if (!isPlaying && cachedImageData) {
+			blitCachedFrame();
+			capturePosterSnapshot();
+		}
 		if (connected()) void schedule();
 	});
 
 	onMount(() => {
-		// Use a main-thread 2D canvas instead of a WebGPU OffscreenCanvas worker:
-		// preview frames are already GPU-rendered by Rust at <= 960px RGBA, and a
-		// standard 2D canvas retains its backing bitmap across macOS WKWebView
-		// window focus switches, occlusion, and container shrink transitions.
-		ctx = canvas.getContext("2d", { alpha: true });
+		ctx = liveCanvas.getContext("2d", { alpha: true });
 		if (!ctx) {
 			setError(localize("输出画面暂时不可用"));
 			return;
 		}
 		void schedule();
 
-		let repaintTimer: ReturnType<typeof setTimeout> | undefined;
-		let settleTimer: ReturnType<typeof setTimeout> | undefined;
-		const scheduleLayoutRepaint = () => {
-			if (disposed) return;
-			requestRepaint();
-			if (repaintTimer) clearTimeout(repaintTimer);
-			if (settleTimer) clearTimeout(settleTimer);
-			repaintTimer = setTimeout(() => {
-				repaintTimer = undefined;
-				requestRepaint();
-			}, 120);
-			settleTimer = setTimeout(() => {
-				settleTimer = undefined;
-				requestRepaint();
-			}, 400);
-		};
-
 		const handleWindowReveal = () => {
 			if (disposed) return;
-			scheduleLayoutRepaint();
+			if (cachedImageData) {
+				blitCachedFrame();
+				if (!playing() && !posterUrl()) {
+					capturePosterSnapshot();
+				}
+			}
 			if (!connected() && !starting && config()) {
 				autoReconnectAttempted = false;
 				setError("");
@@ -282,18 +296,8 @@ export default function CaptureStage(props: {
 			})
 			.catch(() => undefined);
 
-		const resizeObserver = new ResizeObserver(scheduleLayoutRepaint);
-		if (stageRef) {
-			resizeObserver.observe(stageRef);
-			stageRef.addEventListener("transitionend", scheduleLayoutRepaint);
-		}
-
 		onCleanup(() => {
-			if (repaintTimer) clearTimeout(repaintTimer);
-			if (settleTimer) clearTimeout(settleTimer);
 			unlistenFocus?.();
-			resizeObserver.disconnect();
-			stageRef?.removeEventListener("transitionend", scheduleLayoutRepaint);
 			document.removeEventListener("visibilitychange", visibility);
 			window.removeEventListener("focus", handleWindowReveal);
 			window.removeEventListener("pageshow", handleWindowReveal);
@@ -306,18 +310,33 @@ export default function CaptureStage(props: {
 
 	onCleanup(() => {
 		disposed = true;
+		posterRevision++;
 		if (drawRaf) cancelAnimationFrame(drawRaf);
-		if (repaintRaf) cancelAnimationFrame(repaintRaf);
 		socket?.close();
+		if (currentBlobUrl) {
+			URL.revokeObjectURL(currentBlobUrl);
+			currentBlobUrl = null;
+		}
 		void commands.stopCapturePreview();
 	});
 
+	const showPoster = () => !playing() && !!posterUrl();
+
 	return (
 		<section class="jk-capture-stage" aria-label={localize("捕获画面布局示意")}>
-			<div ref={stageRef} class="jk-stage-canvas jk-stage-rendered">
+			<div class="jk-stage-canvas jk-stage-rendered">
+				<Show when={showPoster()}>
+					<img
+						src={posterUrl() ?? ""}
+						class="jk-stage-poster"
+						alt={localize("使用编辑器渲染器的画面示意")}
+						draggable={false}
+					/>
+				</Show>
 				<canvas
-					ref={canvas}
+					ref={liveCanvas}
 					class="jk-stage-gpu"
+					data-hidden={showPoster() ? "true" : undefined}
 					aria-label={localize("使用编辑器渲染器的画面示意")}
 				/>
 				<Show when={error()}>

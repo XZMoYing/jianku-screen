@@ -282,7 +282,14 @@ describe("MOTION_EASINGS", () => {
 			"Linear",
 			"Smooth",
 			"Ease in",
+			"二次方缓入",
+			"三次方缓入",
 			"Ease out",
+			"二次方缓出",
+			"三次方缓出",
+			"缓动",
+			"二次方缓动",
+			"回弹离开",
 		]);
 	});
 

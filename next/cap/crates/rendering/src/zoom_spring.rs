@@ -27,7 +27,7 @@
 
 use cap_project::{
     Crop, CursorEvents, OverlayAttachment, ProjectConfiguration, ScreenMovementSpring,
-    TimelineConfiguration, XY, ZoomMode, ZoomSegment, ZoomSourceSlice,
+    TimelineConfiguration, XY, ZoomEasing, ZoomMode, ZoomSegment, ZoomSourceSlice,
 };
 
 use crate::{
@@ -584,6 +584,61 @@ fn active_time_map_segment(
         .or_else(|| map.iter().rev().find(contains))
 }
 
+/// Default transition duration (seconds) for parametric zoom easing curves.
+const DEFAULT_CURVE_DURATION_SECS: f64 = 0.65;
+
+/// Evaluates one of the parametric zoom easing curves for normalized `t` in `[0, 1]`.
+pub fn eval_zoom_easing(easing: ZoomEasing, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    match easing {
+        ZoomEasing::Default => t,
+        ZoomEasing::None => {
+            if t >= 1.0 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        ZoomEasing::Linear => t,
+        ZoomEasing::EaseIn => 1.0 - (t * std::f64::consts::FRAC_PI_2).cos(),
+        ZoomEasing::QuadIn => t * t,
+        ZoomEasing::CubicIn => t * t * t,
+        ZoomEasing::EaseOut => (t * std::f64::consts::FRAC_PI_2).sin(),
+        ZoomEasing::QuadOut => 1.0 - (1.0 - t).powi(2),
+        ZoomEasing::CubicOut => 1.0 - (1.0 - t).powi(3),
+        ZoomEasing::EaseInOut => 0.5 * (1.0 - (std::f64::consts::PI * t).cos()),
+        ZoomEasing::QuadInOut => {
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+            }
+        }
+        ZoomEasing::CubicInOut => {
+            if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            }
+        }
+        ZoomEasing::BackOut => {
+            const C1: f64 = 1.70158;
+            const C3: f64 = C1 + 1.0;
+            1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CurveTransition {
+    easing: ZoomEasing,
+    start_time: f64,
+    duration: f64,
+    from_amount: f32,
+    from_center: XY<f32>,
+    from_activity: f32,
+}
+
 /// One precomputed step. Sample times are implicit: `samples[i]` is the state
 /// at `i * STEP_MS`, so lookup is pure index math.
 #[derive(Clone, Copy, Debug)]
@@ -602,6 +657,11 @@ struct PrecomputeState {
     /// Last center target while a segment was active. Held during zoom-out so
     /// the outgoing framing stays anchored instead of re-aiming mid-flight.
     held_center_target: XY<f32>,
+    /// Index of the active zoom segment on the previous step, used to detect
+    /// segment entry/exit/handoff for parametric easing curves.
+    last_active_segment: Option<usize>,
+    /// Active parametric easing transition when a segment uses a non-spring curve.
+    active_curve: Option<CurveTransition>,
 }
 
 struct StepTargets {
@@ -609,6 +669,8 @@ struct StepTargets {
     center: XY<f32>,
     activity: f32,
     segment_active: bool,
+    active_segment: Option<usize>,
+    easing: ZoomEasing,
     snap: bool,
 }
 
@@ -1271,6 +1333,8 @@ impl ZoomTransformTimeline {
             center_sim,
             aux_sim,
             held_center_target: initial_center,
+            last_active_segment: initial.active_segment,
+            active_curve: None,
         });
         timeline
     }
@@ -1533,20 +1597,105 @@ impl ZoomTransformTimeline {
             state.held_center_target = targets.center;
         }
 
+        let prev_segment = state.last_active_segment;
+        if targets.active_segment != prev_segment {
+            let governing_easing = match (targets.active_segment, prev_segment) {
+                (Some(idx), _) => self.zoom_segments[idx].easing,
+                (None, Some(prev_idx)) => self.zoom_segments[prev_idx].easing,
+                (None, None) => ZoomEasing::Default,
+            };
+            let governing_duration = match (targets.active_segment, prev_segment) {
+                (Some(idx), _) => {
+                    let seg = &self.zoom_segments[idx];
+                    ((seg.end - seg.start) * 0.45).clamp(0.15, DEFAULT_CURVE_DURATION_SECS)
+                }
+                (None, Some(prev_idx)) => {
+                    let seg = &self.zoom_segments[prev_idx];
+                    ((seg.end - seg.start) * 0.45).clamp(0.15, DEFAULT_CURVE_DURATION_SECS)
+                }
+                (None, None) => DEFAULT_CURVE_DURATION_SECS,
+            };
+
+            state.last_active_segment = targets.active_segment;
+            if matches!(governing_easing, ZoomEasing::Default | ZoomEasing::None) || targets.snap {
+                state.active_curve = None;
+            } else {
+                let from_amount = state.aux_sim.position.x.max(1.0);
+                // Pre-aim center when launching from unzoomed state so the curve
+                // zooms straight toward the focus without stale-center pan blur.
+                let from_center = if from_amount <= CENTER_PREAIM_MAX_AMOUNT {
+                    targets.center
+                } else {
+                    state.center_sim.position
+                };
+                state.active_curve = Some(CurveTransition {
+                    easing: governing_easing,
+                    start_time: step_secs - STEP_MS / 1000.0,
+                    duration: governing_duration,
+                    from_amount,
+                    from_center,
+                    from_activity: state.aux_sim.position.y.clamp(0.0, 1.0),
+                });
+            }
+        }
+
         state.center_sim.set_target_position(targets.center);
         state
             .aux_sim
             .set_target_position(XY::new(targets.amount, targets.activity));
 
-        if targets.snap {
+        let should_snap = targets.snap
+            || targets.easing == ZoomEasing::None
+            || (targets.active_segment.is_none()
+                && prev_segment
+                    .is_some_and(|idx| self.zoom_segments[idx].easing == ZoomEasing::None));
+
+        if should_snap {
             // Instant animation: park the springs on the target with zero
             // velocity so no motion (or motion-derived effect) leaks through.
+            state.active_curve = None;
             state.center_sim.set_position(targets.center);
             state.center_sim.set_velocity(XY::new(0.0, 0.0));
             state
                 .aux_sim
                 .set_position(XY::new(targets.amount, targets.activity));
             state.aux_sim.set_velocity(XY::new(0.0, 0.0));
+        } else if let Some(curve) = state.active_curve {
+            let u = ((step_secs - curve.start_time) / curve.duration).clamp(0.0, 1.0);
+            let p = eval_zoom_easing(curve.easing, u) as f32;
+            let prev_amount = state.aux_sim.position.x;
+            let prev_activity = state.aux_sim.position.y;
+            let prev_center = state.center_sim.position;
+
+            let next_amount =
+                (curve.from_amount + (targets.amount - curve.from_amount) * p).max(1.0);
+            let next_center = XY::new(
+                (curve.from_center.x + (targets.center.x - curve.from_center.x) * p)
+                    .clamp(0.0, 1.0),
+                (curve.from_center.y + (targets.center.y - curve.from_center.y) * p)
+                    .clamp(0.0, 1.0),
+            );
+            let next_activity = (curve.from_activity
+                + (targets.activity - curve.from_activity) * p)
+                .clamp(0.0, 1.0);
+
+            let dt_ms = STEP_MS as f32;
+            state.center_sim.set_position(next_center);
+            state.center_sim.set_velocity(XY::new(
+                (next_center.x - prev_center.x) / dt_ms,
+                (next_center.y - prev_center.y) / dt_ms,
+            ));
+            state
+                .aux_sim
+                .set_position(XY::new(next_amount, next_activity));
+            state.aux_sim.set_velocity(XY::new(
+                (next_amount - prev_amount) / dt_ms,
+                (next_activity - prev_activity) / dt_ms,
+            ));
+
+            if u >= 1.0 {
+                state.active_curve = None;
+            }
         } else {
             // While the amount spring sits at identity the viewport shows the
             // whole frame no matter where the center is — the center channel
@@ -1581,7 +1730,7 @@ impl ZoomTransformTimeline {
                 state.center_sim.position.y.clamp(0.0, 1.0),
             ),
             activity: state.aux_sim.position.y.clamp(0.0, 1.0),
-            snapped: targets.snap,
+            snapped: should_snap,
         });
 
         if self.samples.len() >= self.total_samples {
@@ -1597,7 +1746,7 @@ impl ZoomTransformTimeline {
             .position(|s| timeline_secs > s.start && timeline_secs <= s.end);
 
         let snap = self.zoom_segments.iter().any(|s| {
-            s.instant_animation
+            (s.instant_animation || s.easing == ZoomEasing::None)
                 && timeline_secs >= s.start - INSTANT_SNAP_WINDOW_SECS
                 && timeline_secs <= s.end + INSTANT_SNAP_WINDOW_SECS
         });
@@ -1637,6 +1786,8 @@ impl ZoomTransformTimeline {
                     center: XY::new(center.0 as f32, center.1 as f32),
                     activity: 1.0,
                     segment_active: true,
+                    active_segment: Some(index),
+                    easing: segment.easing,
                     snap,
                 }
             }
@@ -1647,6 +1798,8 @@ impl ZoomTransformTimeline {
                 center: held_center,
                 activity: 0.0,
                 segment_active: false,
+                active_segment: None,
+                easing: ZoomEasing::Default,
                 snap,
             },
         }
@@ -1677,6 +1830,7 @@ mod tests {
             glide_speed: 0.5,
             instant_animation: false,
             edge_snap_ratio: 0.25,
+            easing: ZoomEasing::Default,
         }
     }
 
@@ -3487,5 +3641,60 @@ mod tests {
             top_flush,
             settled.bounds
         );
+    }
+
+    #[test]
+    fn parametric_easing_curves_shape_zoom_velocity_and_preserve_motion_blur_signal() {
+        let mut cubic_in = manual_segment(1.0, 4.0, 2.5, 0.5, 0.5);
+        cubic_in.easing = ZoomEasing::CubicIn;
+        let mut cubic_out = manual_segment(1.0, 4.0, 2.5, 0.5, 0.5);
+        cubic_out.easing = ZoomEasing::CubicOut;
+        let mut back_out = manual_segment(1.0, 4.0, 2.5, 0.5, 0.5);
+        back_out.easing = ZoomEasing::BackOut;
+        let mut instant = manual_segment(1.0, 4.0, 2.5, 0.5, 0.5);
+        instant.easing = ZoomEasing::None;
+
+        let empty = CursorEvents::default();
+        let build = |seg: ZoomSegment| {
+            let mut tl = ZoomTransformTimeline::new(
+                &[seg],
+                None,
+                &empty,
+                ScreenMovementSpring::default(),
+                6.0,
+                None,
+            );
+            tl.precompute();
+            tl
+        };
+
+        let tl_in = build(cubic_in);
+        let tl_out = build(cubic_out);
+        let tl_back = build(back_out);
+        let tl_none = build(instant);
+
+        // Early in the transition (t = 1.2s), CubicOut launches much faster than CubicIn.
+        assert!(
+            tl_out.sample(1.2).display_amount() > tl_in.sample(1.2).display_amount() + 0.4,
+            "expected cubicOut to rise faster early than cubicIn"
+        );
+        // BackOut gently overshoots 2.5x mid-flight, settles at 2.5x, and never drops below 1.0x.
+        let peak_back = (0..80)
+            .map(|i| tl_back.sample(1.0 + i as f32 * 0.01).display_amount())
+            .fold(0.0f64, f64::max);
+        assert!(
+            peak_back > 2.55,
+            "expected backOut overshoot > 2.55, got {peak_back}"
+        );
+        assert!((tl_back.sample(2.5).display_amount() - 2.5).abs() < 1e-3);
+        assert!(tl_back.sample(5.5).display_amount() >= 1.0 - 1e-6);
+
+        // Parametric curves are NOT marked snapped so GPU motion blur reads their exact velocity;
+        // ZoomEasing::None IS marked snapped so hard cuts suppress blur cleanly.
+        assert!(!tl_in.snapped_within(1.0, 1.5));
+        assert!(!tl_out.snapped_within(1.0, 1.5));
+        assert!(!tl_back.snapped_within(1.0, 1.5));
+        assert!(tl_none.snapped_within(1.0, 1.5));
+        assert!((tl_none.sample(1.05).display_amount() - 2.5).abs() < 1e-3);
     }
 }
