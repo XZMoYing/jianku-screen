@@ -9,9 +9,10 @@ const brand = path.resolve(root, "../../assets/branding");
 const icons = path.join(root, "apps/desktop/src-tauri/icons/jianku");
 const logo = path.join(brand, "jianku-next-icon.png");
 const cutout = await sharp(
-	path.join(brand, "jianku-next-icon-cutout-generated.png"),
+	path.join(brand, "jianku-next-icon-vermilion-generated.png"),
 )
-	.extract({ left: 160, top: 153, width: 934, height: 925 })
+	.extract({ left: 104, top: 105, width: 1047, height: 1042 })
+	.resize(934, 925, { fit: "fill" })
 	.png()
 	.toBuffer();
 const opaqueTile = await sharp({
@@ -19,7 +20,7 @@ const opaqueTile = await sharp({
 		width: 934,
 		height: 925,
 		channels: 4,
-		background: { r: 252, g: 251, b: 249, alpha: 1 },
+		background: { r: 244, g: 243, b: 239, alpha: 1 },
 	},
 })
 	.composite([{ input: cutout }])
