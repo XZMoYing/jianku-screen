@@ -41,6 +41,7 @@ jobs:
       matrix: ${{ steps.filter.outputs.matrix }}
     steps:
       - id: filter
+        working-directory: .
         shell: bash
         env:
           ONLY: ${{ inputs.only_targets }}
