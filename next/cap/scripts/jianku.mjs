@@ -328,7 +328,14 @@ function main() {
 			explicitTarget,
 		);
 	} else if (command === "setup") {
-		run("bun", ["install", "--frozen-lockfile"]);
+		const isWinArm64 =
+			process.platform === "win32" &&
+			(process.arch === "arm64" || explicitTarget?.startsWith("aarch64"));
+		run("bun", [
+			"install",
+			"--frozen-lockfile",
+			...(isWinArm64 ? ["--ignore-scripts"] : []),
+		]);
 		run("node", ["scripts/setup.js"]);
 		if (process.platform === "darwin") {
 			run("node", ["scripts/build-android-capture.mjs"]);

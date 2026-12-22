@@ -580,10 +580,14 @@ async fn run(cli: Cli) -> Result<(), String> {
     let json = cli.json;
     let headless = cli.headless || tui::env_headless();
     let Some(command) = cli.command else {
-        if headless && !json {
-            return tui::emit_headless_snapshot(OutputFormat::Text);
+        if headless {
+            return tui::emit_headless_snapshot(if json {
+                OutputFormat::Json
+            } else {
+                OutputFormat::Text
+            });
         }
-        if !headless && !json && std::io::stdin().is_terminal() && stdout().is_terminal() {
+        if !json && std::io::stdin().is_terminal() && stdout().is_terminal() {
             return tui::run(
                 tui::TuiArgs {
                     headless: false,

@@ -173,11 +173,17 @@ async function main() {
 			});
 			downloadedFfmpeg = !existed;
 		} else if (!(await fileExists(ffmpegZipPath))) {
-			const ffmpegZipBytes = await fetch(ffmpegAsset.url)
-				.then((r) => r.blob())
-				.then((b) => b.arrayBuffer());
+			const res = await fetch(ffmpegAsset.url);
+			if (!res.ok) {
+				throw new Error(
+					`Failed to download ${ffmpegZip} (${ffmpegAsset.url}): HTTP ${res.status}`,
+				);
+			}
+			const ffmpegZipBytes = await res.arrayBuffer();
 			await fs.writeFile(ffmpegZipPath, Buffer.from(ffmpegZipBytes));
-			console.log(`Downloaded ${ffmpegZip}`);
+			console.log(
+				`Downloaded ${ffmpegZip} (${ffmpegZipBytes.byteLength} bytes)`,
+			);
 			downloadedFfmpeg = true;
 		} else console.log(`Using cached ${ffmpegZip}`);
 
@@ -192,12 +198,46 @@ async function main() {
 			downloadedFfmpeg ||
 			currentFfmpegMarker !== ffmpegAsset.name
 		) {
+			const extractTmp = path.join(targetDir, "ffmpeg-extract-tmp");
+			await fs
+				.rm(extractTmp, { recursive: true, force: true })
+				.catch(() => {});
+			await fs.mkdir(extractTmp, { recursive: true });
+			const zipStat = await fs.stat(ffmpegZipPath);
+			console.log(`Extracting ${ffmpegZip} (${zipStat.size} bytes)`);
 			await exec(
-				`Expand-Archive -Path "${ffmpegZipPath}" -DestinationPath "${targetDir}" -Force`,
+				`Expand-Archive -Path "${ffmpegZipPath}" -DestinationPath "${extractTmp}" -Force`,
 				{ shell: "powershell.exe" },
 			);
+			const entries = await fs.readdir(extractTmp);
+			let sourceDir = null;
+			if (
+				(await fileExists(path.join(extractTmp, "bin"))) &&
+				(await fileExists(path.join(extractTmp, "lib")))
+			) {
+				sourceDir = extractTmp;
+			} else {
+				for (const entry of entries) {
+					const candidate = path.join(extractTmp, entry);
+					if (
+						(await fileExists(path.join(candidate, "bin"))) &&
+						(await fileExists(path.join(candidate, "lib")))
+					) {
+						sourceDir = candidate;
+						break;
+					}
+				}
+			}
+			if (!sourceDir) {
+				throw new Error(
+					`Extracted ${ffmpegZip} did not contain bin/ and lib/. Found entries: ${entries.join(", ")}`,
+				);
+			}
 			await fs.rm(ffmpegDir, { recursive: true, force: true }).catch(() => {});
-			await fs.rename(path.join(targetDir, ffmpegAsset.name), ffmpegDir);
+			await fs.rename(sourceDir, ffmpegDir);
+			await fs
+				.rm(extractTmp, { recursive: true, force: true })
+				.catch(() => {});
 			await fs.writeFile(ffmpegMarkerPath, ffmpegAsset.name);
 			console.log("Extracted ffmpeg");
 		} else console.log("Using cached ffmpeg");

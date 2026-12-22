@@ -16,3 +16,5 @@
 - 每轮开始及收到 `user_goal` 状态事件后先核对 `get_goal`。用户暂停后立即停止新动作；已安排的未来接续不等于当前可继续工作，只有后续恢复授权及实际 active 后才续。
 - 当前运行环境只提供不带轮次数参数的 `create_goal`；使用现有 goal 工具续轮，不虚构 DSH 专用参数、后台监控器或计划任务。
 - 不把已知失败隐藏为通过；发布审计需说明覆盖范围、证据和遗留问题。公开产品描述使用本产品名，保留第三方许可及必要归属。
+- 渲染层任何光标拖尾或跟随特效必须复用 `ProjectUniforms::new_inner` 的 `cursor_interp_fn` 采样结果，禁止直接读取原始 `cursor.moves`；实时演示必须复用 `App.camera_feed`。
+- CI/CD 唯一真源为仓库根目录 `.github/workflows/release-4-targets.yml`；`next/cap/.github/workflows/` 仅保留为只读上游 Cap 参考快照，不得假设其会自动触发。
