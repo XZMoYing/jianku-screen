@@ -197,7 +197,8 @@ pub async fn list_background_materials(app: AppHandle) -> Result<Vec<BackgroundM
         .join("background-materials-v1");
     tokio::task::spawn_blocking(move || {
         let mut output = patterns(&cache)?;
-        let mut paths = Vec::new();
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut paths: Vec<PathBuf> = Vec::new();
         #[cfg(target_os = "macos")]
         {
             for root in [

@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: true
+      only_targets:
+        description: "Optional comma-separated targets (e.g. windows-x64,windows-arm64,macos-arm64). Empty builds all 4."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -29,32 +34,37 @@ defaults:
     working-directory: next/cap
 
 jobs:
+  prepare:
+    name: Select build targets
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.filter.outputs.matrix }}
+    steps:
+      - id: filter
+        shell: bash
+        env:
+          ONLY: ${{ inputs.only_targets }}
+        run: |
+          node -e '
+            const all = [
+              { label: "windows-x64", runner: "windows-2022", target: "x86_64-pc-windows-msvc", os: "windows", arch: "x64" },
+              { label: "windows-arm64", runner: "windows-11-arm", target: "aarch64-pc-windows-msvc", os: "windows", arch: "arm64" },
+              { label: "macos-arm64", runner: "macos-15", target: "aarch64-apple-darwin", os: "macos", arch: "arm64" },
+              { label: "macos-x64", runner: "macos-15-intel", target: "x86_64-apple-darwin", os: "macos", arch: "x64" },
+            ];
+            const raw = (process.env.ONLY || "").trim();
+            const wanted = raw ? new Set(raw.split(",").map((s) => s.trim()).filter(Boolean)) : null;
+            const selected = wanted ? all.filter((item) => wanted.has(item.label)) : all;
+            if (!selected.length) throw new Error(`No matching targets for only_targets="${raw}"`);
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include: selected })}\n`);
+          '
+
   build:
     name: Build ${{ matrix.label }}
+    needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - label: windows-x64
-            runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            os: windows
-            arch: x64
-          - label: windows-arm64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            os: windows
-            arch: arm64
-          - label: macos-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-            os: macos
-            arch: arm64
-          - label: macos-x64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            os: macos
-            arch: x64
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -124,15 +134,22 @@ jobs:
           }
           & (Join-Path $llvmDir "bin\clang.exe") --version
           "LIBCLANG_PATH=$libclang" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Configured LIBCLANG_PATH=$libclang"
-          # Ensure ffmpeg-sys-next regenerates bindings with LLVM 18 instead of reusing cached LLVM 22 output.
+          "$(Join-Path $llvmDir 'bin')" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          # cmake 0.1.54 predates Visual Studio 2026 (18); specify the generator explicitly.
+          "CMAKE_GENERATOR=Visual Studio 18 2026" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Configured LIBCLANG_PATH=$libclang and CMAKE_GENERATOR=Visual Studio 18 2026"
+          # Ensure ffmpeg-sys-next and whisper-rs-sys regenerate bindings with LLVM 18.
           foreach ($dir in @(
             "target/${{ matrix.target }}/release/build",
-            "target/${{ matrix.target }}/release/.fingerprint"
+            "target/${{ matrix.target }}/release/.fingerprint",
+            "target/release/build",
+            "target/release/.fingerprint"
           )) {
             if (Test-Path $dir) {
-              Get-ChildItem -Path $dir -Filter "ffmpeg-sys-next-*" -ErrorAction SilentlyContinue |
-                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+              foreach ($pattern in @("ffmpeg-sys-next-*", "whisper-rs-sys-*")) {
+                Get-ChildItem -Path $dir -Filter $pattern -ErrorAction SilentlyContinue |
+                  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+              }
             }
           }
 
