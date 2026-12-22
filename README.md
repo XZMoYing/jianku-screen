@@ -28,7 +28,7 @@
 - **实时演示**：无需先录制再导出，直接把同一套 GPU 合成画面（背景、圆角、阴影、动态聚焦、平滑光标与摄像头叠加）实时输出到副屏或会议软件可共享的独立窗口，主屏保持原样。
 - **Agent 与自动化**：内置 `jiankuscreen` 命令行工具，既支持人类使用的交互式 **TUI 控制台**，也支持 AI Agent 通过 `--headless` / `--json` / `--stdio` / MCP 无头调用。
 
-> **工程分支说明**：当前默认主分支为 `rewrite/cap-foundation`（Tauri v2 + Rust / wgpu + SolidJS）。早期 C++20 / Qt 6 实现（`0.1.6`）已完整归档保留在 `main` 分支与 `backup/qt-0.1.6-2026-10-11` 分支，仅作历史参考。
+> **工程分支说明**：当前默认主分支为 `main`（Tauri v2 + Rust / wgpu + SolidJS）。早期 C++20 / Qt 6 主分支已完整归档保留在 `legacy/qt-main` 与 `backup/qt-0.1.6-2026-10-11`；`rewrite/cap-foundation` 暂保留为过渡分支别名。
 
 ---
 
@@ -162,5 +162,6 @@ node scripts/jianku-unattended-check.mjs    # 局部基线校验（配置、卫�
 - **`Shouzhuo-Cursor-Skill`（MIT）**：[Shouzhuo03/Shouzhuo-Cursor-Skill](https://github.com/Shouzhuo03/Shouzhuo-Cursor-Skill) — 光标 SVG 资产与动态回弹/倾角/跟随名牌思路（[`shouzhuo-cursor-LICENSE.txt`](next/cap/licenses/shouzhuo-cursor-LICENSE.txt)）。
 - **`Shouzhuo-SFX-skill`（MIT）**：[Shouzhuo03/Shouzhuo-SFX-skill](https://github.com/Shouzhuo03/Shouzhuo-SFX-skill) — 17 条 48 kHz 音效素材与合成思路（[`shouzhuo-sfx-LICENSE.txt`](next/cap/licenses/shouzhuo-sfx-LICENSE.txt)）。
 - **`FluidCursor`（MIT）**：[lyfiiu/FluidCursor](https://github.com/lyfiiu/FluidCursor) — 2D SDF 光标几何、速度融合与流光拖尾 WGSL 移植（[`fluid-cursor-LICENSE.txt`](next/cap/licenses/fluid-cursor-LICENSE.txt)）。
-- **其他依赖**：`material-color-utilities`（Apache-2.0）、`dogsc`（MIT）、`scrcpy`（Apache-2.0）、`SDL`（zlib），完整许可均位于 [`next/cap/licenses/`](next/cap/licenses/)。
+- **`dogsc`（MIT）**：[laogou717/dogsc](https://github.com/laogou717/dogsc) — 动态壁纸扫描与渲染、界面切换动效参数、网格背景图案，以及自动响度平衡、摄像头美颜与时间线框选多段等设计参考（[`dogsc-LICENSE.txt`](next/cap/licenses/dogsc-LICENSE.txt)）。
+- **其他依赖**：`material-color-utilities`（Apache-2.0）、`scrcpy`（Apache-2.0）、`SDL`（zlib），完整许可均位于 [`next/cap/licenses/`](next/cap/licenses/)。
 - 本项目为独立衍生产品，不代表 Cap Software，也不连接其官方更新或账号服务。

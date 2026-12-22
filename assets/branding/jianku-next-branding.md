@@ -10,7 +10,7 @@
 
 `jianku-next-tray.svg` 是独立绘制的单色矢量标记，保留两个画框与连接形状，供 macOS 顶栏使用。应用内的 `icons/jianku/tray.svg` 从此源复制；54×54 PNG 是三倍密度原生模板图标，macOS 以 18 点显示并按菜单栏明暗自动着色。录制时保留明确的停止图标，停止后恢复品牌标记。
 
-可从 `next/cap` 执行 `node scripts/jianku-brand-assets.mjs` 重建生产 PNG、ICNS、ICO、界面及托盘尺寸。脚本读取项目内源资产与遮罩，不依赖生图服务或会话缓存。其他平台的图标容器保留，但当前没有实施 Windows 或移动端应用。
+可从 `next/cap` 执行 `node scripts/jianku-brand-assets.mjs` 重建生产 PNG、ICNS、ICO、界面、macOS 模板托盘与 Windows 彩色托盘/NSIS/WiX 24-bit BMP 安装包美术资产，并同步根目录 `icons/` 与 `icons/macos/`。脚本读取项目内源资产与遮罩，不依赖生图服务或会话缓存。移动端应用仍未实施。
 
 ## 2026-12-04 生成提示词
 
