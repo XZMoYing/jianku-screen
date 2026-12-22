@@ -1,5 +1,7 @@
+#[cfg(unix)]
+use std::io::Read;
 use std::{
-    io::{BufRead, IsTerminal, Read, Write, stdin, stdout},
+    io::{BufRead, IsTerminal, Write, stdin, stdout},
     path::PathBuf,
 };
 

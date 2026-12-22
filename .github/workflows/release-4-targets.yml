@@ -106,6 +106,9 @@ jobs:
       - name: Install macOS Android capture build tools
         if: matrix.os == 'macos'
         shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install meson ninja pkg-config sdl3
 
       - name: Verify required welcome and branding assets

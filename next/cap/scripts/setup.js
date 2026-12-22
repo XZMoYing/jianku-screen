@@ -202,13 +202,9 @@ async function main() {
 			await fs
 				.rm(extractTmp, { recursive: true, force: true })
 				.catch(() => {});
-			await fs.mkdir(extractTmp, { recursive: true });
 			const zipStat = await fs.stat(ffmpegZipPath);
 			console.log(`Extracting ${ffmpegZip} (${zipStat.size} bytes)`);
-			await exec(
-				`Expand-Archive -Path "${ffmpegZipPath}" -DestinationPath "${extractTmp}" -Force`,
-				{ shell: "powershell.exe" },
-			);
+			await extractWindowsZip(ffmpegZipPath, extractTmp);
 			const entries = await fs.readdir(extractTmp);
 			let sourceDir = null;
 			if (
@@ -312,6 +308,25 @@ async function main() {
 			if (await fileExists(candidate)) {
 				libclangPath = candidate;
 				break;
+			}
+		}
+		if (!libclangPath) {
+			const fallbacks = [
+				process.env.LIBCLANG_PATH,
+				path.join(
+					process.env.ProgramFiles || "C:\\Program Files",
+					"LLVM/bin/libclang.dll",
+				),
+				path.join(
+					process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
+					"LLVM/bin/libclang.dll",
+				),
+			].filter(Boolean);
+			for (const candidate of fallbacks) {
+				if (await fileExists(candidate)) {
+					libclangPath = candidate;
+					break;
+				}
 			}
 		}
 		if (!libclangPath)
@@ -582,31 +597,41 @@ async function setupWindowsOnnxRuntime() {
 
 	if (!(await fileExists(archivePath))) {
 		console.log(`Downloading ${asset.name}`);
-		const bytes = await fetch(url)
-			.then((r) => r.blob())
-			.then((b) => b.arrayBuffer());
+		const res = await fetch(url);
+		if (!res.ok)
+			throw new Error(`Failed to download ${asset.name}: HTTP ${res.status}`);
+		const bytes = await res.arrayBuffer();
 		await fs.writeFile(archivePath, Buffer.from(bytes));
-		console.log(`Downloaded ${asset.name}`);
+		console.log(`Downloaded ${asset.name} (${bytes.byteLength} bytes)`);
 	} else console.log(`Using cached ${asset.name}`);
 
 	if (!(await fileExists(outputPath)) || marker !== asset.name) {
-		await fs.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-		await exec(
-			`Expand-Archive -Path "${archivePath}" -DestinationPath "${targetDir}" -Force`,
-			{ shell: "powershell.exe" },
-		);
+		const ortTmp = path.join(targetDir, "ort-extract-tmp");
+		await fs.rm(ortTmp, { recursive: true, force: true }).catch(() => {});
+		await extractWindowsZip(archivePath, ortTmp);
+		let libDir = path.join(ortTmp, "lib");
+		if (!(await fileExists(path.join(libDir, "onnxruntime.dll")))) {
+			const subEntries = await fs.readdir(ortTmp);
+			for (const entry of subEntries) {
+				const candidate = path.join(ortTmp, entry, "lib");
+				if (await fileExists(path.join(candidate, "onnxruntime.dll"))) {
+					libDir = candidate;
+					break;
+				}
+			}
+		}
+		if (!(await fileExists(path.join(libDir, "onnxruntime.dll"))))
+			throw new Error(`ONNX Runtime archive is missing onnxruntime.dll`);
 		await fs.rm(outputDir, { recursive: true, force: true }).catch(() => {});
 		await fs.mkdir(outputDir, { recursive: true });
-		const libDir = path.join(extractDir, "lib");
 		const dllNames = (await fs.readdir(libDir)).filter((name) =>
 			name.toLowerCase().endsWith(".dll"),
 		);
-		if (!dllNames.includes("onnxruntime.dll"))
-			throw new Error(`ONNX Runtime archive is missing onnxruntime.dll`);
 
 		for (const name of dllNames) {
 			await fs.copyFile(path.join(libDir, name), path.join(outputDir, name));
 		}
+		await fs.rm(ortTmp, { recursive: true, force: true }).catch(() => {});
 		await fs.writeFile(markerPath, asset.name);
 		console.log("Prepared ONNX Runtime DLLs");
 	} else console.log("Using cached ONNX Runtime DLLs");
@@ -726,10 +751,7 @@ async function setupWindowsDxc() {
 
 	if (currentMarker !== marker || missingAssets.length > 0) {
 		await fs.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-		await exec(
-			`Expand-Archive -Path "${archivePath}" -DestinationPath "${extractDir}" -Force`,
-			{ shell: "powershell.exe" },
-		);
+		await extractWindowsZip(archivePath, extractDir);
 		await fs.rm(outputDir, { recursive: true, force: true }).catch(() => {});
 		await fs.mkdir(outputDir, { recursive: true });
 		for (const file of files)
@@ -760,6 +782,26 @@ async function setupWindowsDxc() {
 			);
 	}
 	console.log("Copied DXC DLLs to target profile directories");
+}
+
+async function extractWindowsZip(archivePath, destinationDir) {
+	await fs.rm(destinationDir, { recursive: true, force: true }).catch(() => {});
+	await execFile(
+		"powershell.exe",
+		[
+			"-NoProfile",
+			"-NonInteractive",
+			"-Command",
+			"$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:JIANKU_ZIP_SRC, $env:JIANKU_ZIP_DST)",
+		],
+		{
+			env: {
+				...process.env,
+				JIANKU_ZIP_SRC: archivePath,
+				JIANKU_ZIP_DST: destinationDir,
+			},
+		},
+	);
 }
 
 async function downloadVerifiedAsset(asset) {
