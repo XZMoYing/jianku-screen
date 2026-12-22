@@ -103,13 +103,109 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-bun-1.4.0-
 
+      - name: Install LLVM 18 for Windows ARM64 bindgen
+        if: matrix.label == 'windows-arm64'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $llvmDir = Join-Path $env:RUNNER_TEMP "llvm-18"
+          $installer = Join-Path $env:RUNNER_TEMP "LLVM-18.1.8-woa64.exe"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/LLVM-18.1.8-woa64.exe"
+          Write-Host "Downloading $url"
+          curl.exe -fsSL -o $installer $url
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download LLVM 18.1.8" }
+          Write-Host "Installing LLVM 18.1.8 to $llvmDir"
+          $proc = Start-Process -FilePath $installer -ArgumentList "/S", "/D=$llvmDir" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "LLVM installer exited with $($proc.ExitCode)" }
+          $libclang = Join-Path $llvmDir "bin\libclang.dll"
+          if (-not (Test-Path $libclang)) {
+            throw "Expected libclang.dll not found at $libclang"
+          }
+          & (Join-Path $llvmDir "bin\clang.exe") --version
+          "LIBCLANG_PATH=$libclang" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Configured LIBCLANG_PATH=$libclang"
+          # Ensure ffmpeg-sys-next regenerates bindings with LLVM 18 instead of reusing cached LLVM 22 output.
+          foreach ($dir in @(
+            "target/${{ matrix.target }}/release/build",
+            "target/${{ matrix.target }}/release/.fingerprint"
+          )) {
+            if (Test-Path $dir) {
+              Get-ChildItem -Path $dir -Filter "ffmpeg-sys-next-*" -ErrorAction SilentlyContinue |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Install macOS Android capture build tools
         if: matrix.os == 'macos'
         shell: bash
+        timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install meson ninja pkg-config sdl3
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            brew install meson ninja pkg-config sdl3
+          else
+            # Intel macOS Homebrew dropped bottles in Sept 2026 (Tier 3); avoid slow source builds of Homebrew trees.
+            PY_USER_BIN="$(python3 -m site --user-base)/bin"
+            export PATH="$PY_USER_BIN:$PATH"
+            echo "$PY_USER_BIN" >> "$GITHUB_PATH"
+            if ! command -v meson >/dev/null 2>&1; then
+              python3 -m pip install --user --break-system-packages meson
+            fi
+            if ! command -v ninja >/dev/null 2>&1; then
+              python3 -m pip install --user --break-system-packages ninja
+            fi
+            if ! command -v pkg-config >/dev/null 2>&1; then
+              if command -v pkgconf >/dev/null 2>&1; then
+                mkdir -p "$RUNNER_TEMP/bin"
+                ln -sf "$(command -v pkgconf)" "$RUNNER_TEMP/bin/pkg-config"
+                echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+                export PATH="$RUNNER_TEMP/bin:$PATH"
+              else
+                PKGCONF_DIR="$RUNNER_TEMP/pkgconf-src"
+                rm -rf "$PKGCONF_DIR"
+                mkdir -p "$PKGCONF_DIR"
+                curl -fsSL "https://github.com/pkgconf/pkgconf/releases/download/pkgconf-3.0.11/pkgconf-3.0.11.tar.gz" | tar -xz -C "$PKGCONF_DIR"
+                meson setup "$PKGCONF_DIR/build" "$PKGCONF_DIR/pkgconf-3.0.11" --prefix="$RUNNER_TEMP/pkgconf" --buildtype=release
+                ninja -C "$PKGCONF_DIR/build"
+                ninja -C "$PKGCONF_DIR/build" install
+                ln -sf "$RUNNER_TEMP/pkgconf/bin/pkgconf" "$RUNNER_TEMP/pkgconf/bin/pkg-config"
+                echo "$RUNNER_TEMP/pkgconf/bin" >> "$GITHUB_PATH"
+                export PATH="$RUNNER_TEMP/pkgconf/bin:$PATH"
+              fi
+            fi
+            SDL_VERSION="3.4.22"
+            SDL_SHA256="60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
+            SDL_TAR="$RUNNER_TEMP/SDL3-${SDL_VERSION}.tar.gz"
+            SDL_SRC="$RUNNER_TEMP/sdl3-src"
+            SDL_PREFIX="$RUNNER_TEMP/sdl3-install"
+            rm -rf "$SDL_SRC" "$SDL_PREFIX"
+            mkdir -p "$SDL_SRC"
+            curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL3-${SDL_VERSION}.tar.gz" -o "$SDL_TAR"
+            echo "${SDL_SHA256}  ${SDL_TAR}" | shasum -a 256 -c -
+            tar -xzf "$SDL_TAR" -C "$SDL_SRC"
+            cmake -S "$SDL_SRC/SDL3-${SDL_VERSION}" -B "$SDL_SRC/build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$SDL_PREFIX" \
+              -DSDL_SHARED=ON \
+              -DSDL_STATIC=OFF \
+              -DSDL_TEST_LIBRARY=OFF \
+              -DSDL_TESTS=OFF \
+              -DSDL_EXAMPLES=OFF
+            cmake --build "$SDL_SRC/build" --parallel
+            cmake --install "$SDL_SRC/build"
+            test -f "$SDL_PREFIX/lib/libSDL3.0.dylib"
+            test -f "$SDL_PREFIX/lib/pkgconfig/sdl3.pc"
+            NEW_PC_PATH="$SDL_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+            echo "PKG_CONFIG_PATH=$NEW_PC_PATH" >> "$GITHUB_ENV"
+            PKG_CONFIG_PATH="$NEW_PC_PATH" pkg-config --modversion sdl3
+            meson --version
+            ninja --version
+            pkg-config --version
+          fi
 
       - name: Verify required welcome and branding assets
         shell: bash
@@ -263,7 +359,7 @@ jobs:
           else
             TAG="next-v${VERSION}-release"
           fi
-          NOTES="## 简库镜传 Next ${VERSION}（试用版 / Pre-release）\n\n- Windows 安装包（NSIS \`.exe\`）：未签名试用版，首次安装可能出现 SmartScreen 提示，点击「仍要运行」即可。\n- macOS 安装包（\`.dmg\`）：ad-hoc 临时签名试用版（未经 Apple 公证），首次打开若提示无法验证，可在「系统设置 → 隐私与安全性」中选择「仍要打开」或执行 \`xattr -cr \"/Applications/Jianku Screen Next.app\"\`。\n- 校验文件：\`SHA256SUMS.txt\`。\n- 当前仅基于 \`rewrite/cap-foundation\` 源码构建，Windows/Intel 尚未经实机人工验收。"
+          NOTES="## 简库镜传 Next ${VERSION}（试用版 / Pre-release）\n\n- Windows 安装包（NSIS \`.exe\`）：未签名试用版，首次安装可能出现 SmartScreen 提示，点击「仍要运行」即可。\n- macOS 安装包（\`.dmg\`）：ad-hoc 临时签名试用版（未经 Apple 公证），首次打开若提示无法验证，可在「系统设置 → 隐私与安全性」中选择「仍要打开」或执行 \`xattr -cr \"/Applications/Jianku Screen Next.app\"\`。\n- 校验文件：\`SHA256SUMS.txt\`。\n- 当前基于 \`main\` 分支源码构建，Windows / macOS Intel 尚未经实机人工验收。"
           printf "%b\n" "$NOTES" > release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber

@@ -617,14 +617,14 @@ impl WindowsSegmentedCameraMuxer {
                             };
 
                             if let Err(e) =
-                                encoder.queue_frame(ffmpeg_frame, relative, &mut output_guard)
+                                encoder.queue_frame(ffmpeg_frame, relative, &mut *output_guard)
                             {
                                 warn!("Failed to queue camera frame: {e}");
                             }
                         }
 
                         if let Ok(mut output_guard) = output_clone.lock()
-                            && let Err(e) = encoder.flush(&mut output_guard)
+                            && let Err(e) = encoder.flush(&mut *output_guard)
                         {
                             warn!("Failed to flush software encoder: {e}");
                         }

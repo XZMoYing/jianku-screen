@@ -300,19 +300,36 @@ async function main() {
 
 		const llvmDirs = arch === "aarch64" ? ["ARM64", "x64"] : ["x64", "ARM64"];
 		let libclangPath = null;
-		for (const llvmDir of llvmDirs) {
-			const candidate = path.join(
-				vcInstallDir.trim(),
-				`VC/Tools/LLVM/${llvmDir}/bin/libclang.dll`,
-			);
-			if (await fileExists(candidate)) {
-				libclangPath = candidate;
-				break;
+		const envLibclang = process.env.LIBCLANG_PATH?.trim();
+		if (envLibclang) {
+			const envCandidates = [
+				envLibclang,
+				path.join(envLibclang, "libclang.dll"),
+			];
+			for (const candidate of envCandidates) {
+				if (
+					(await fileExists(candidate)) &&
+					candidate.toLowerCase().endsWith(".dll")
+				) {
+					libclangPath = candidate;
+					break;
+				}
+			}
+		}
+		if (!libclangPath) {
+			for (const llvmDir of llvmDirs) {
+				const candidate = path.join(
+					vcInstallDir.trim(),
+					`VC/Tools/LLVM/${llvmDir}/bin/libclang.dll`,
+				);
+				if (await fileExists(candidate)) {
+					libclangPath = candidate;
+					break;
+				}
 			}
 		}
 		if (!libclangPath) {
 			const fallbacks = [
-				process.env.LIBCLANG_PATH,
 				path.join(
 					process.env.ProgramFiles || "C:\\Program Files",
 					"LLVM/bin/libclang.dll",
@@ -321,7 +338,7 @@ async function main() {
 					process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
 					"LLVM/bin/libclang.dll",
 				),
-			].filter(Boolean);
+			];
 			for (const candidate of fallbacks) {
 				if (await fileExists(candidate)) {
 					libclangPath = candidate;
@@ -336,6 +353,17 @@ async function main() {
 					"VC/Tools/LLVM",
 				)}`,
 			);
+
+		console.log(`Using libclang at ${libclangPath}`);
+		const clangExe = path.join(path.dirname(libclangPath), "clang.exe");
+		if (await fileExists(clangExe)) {
+			try {
+				const { stdout: clangVer } = await execFile(clangExe, ["--version"]);
+				console.log(`clang: ${clangVer.split(/\r?\n/)[0]}`);
+			} catch {
+				// best-effort version diagnostic only
+			}
+		}
 
 		cargoConfigContents += `LIBCLANG_PATH = "${libclangPath.replaceAll(
 			"\\",
