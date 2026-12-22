@@ -65,7 +65,8 @@
 			"assets/backgrounds/orange/*": "assets/backgrounds/orange/",
 			"assets/backgrounds/purple/*": "assets/backgrounds/purple/",
 			"../src/assets/rive/*.riv": "assets/rive/",
-			"../src/assets/music/*.mp3": "assets/music/"
+			"../src/assets/music/*.mp3": "assets/music/",
+			"../src/assets/sfx/*.wav": "assets/sfx/"
 		},
 		"macOS": {
 			"minimumSystemVersion": "12.3",
@@ -84,14 +85,14 @@
 		},
 		"windows": {
 			"nsis": {
-				"headerImage": "assets/nsis-header.bmp",
-				"sidebarImage": "assets/nsis-sidebar.bmp",
+				"headerImage": "assets/jianku-nsis-header.bmp",
+				"sidebarImage": "assets/jianku-nsis-sidebar.bmp",
 				"installerIcon": "icons/jianku/icon.ico"
 			},
 			"wix": {
 				"upgradeCode": "5081223e-fbd1-43ae-8fa8-1e1efd4eb1cf",
-				"bannerPath": "assets/wix-banner.bmp",
-				"dialogImagePath": "assets/wix-dialog.bmp"
+				"bannerPath": "assets/jianku-wix-banner.bmp",
+				"dialogImagePath": "assets/jianku-wix-dialog.bmp"
 			}
 		},
 		"linux": {

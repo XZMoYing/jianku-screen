@@ -76,19 +76,35 @@ test("desktop styles use a three-layer stack without duplicate top-level selecto
 	assert.deepEqual(overlap, []);
 });
 
-test("desktop styles define every referenced --studio-* variable and avoid legacy purple hexes", () => {
+test("desktop styles define referenced studio and editor variables and avoid legacy purple hexes", () => {
 	const cssFiles = walkFiles(stylesDir).filter((file) => file.endsWith(".css"));
-	const definedStudioVars = new Set();
-	const usedStudioVars = new Set();
+	const definedVars = new Set();
+	const usedVars = new Set();
 	for (const file of cssFiles) {
 		const content = fs.readFileSync(file, "utf8");
-		for (const match of content.matchAll(/(--studio-[a-z0-9-]+)\s*:/g))
-			definedStudioVars.add(match[1]);
-		for (const match of content.matchAll(/var\((--studio-[a-z0-9-]+)/g))
-			usedStudioVars.add(match[1]);
+		for (const match of content.matchAll(
+			/(--(?:studio|jk|ed)-[a-z0-9-]+)\s*:/g,
+		))
+			definedVars.add(match[1]);
+		for (const match of content.matchAll(
+			/var\(\s*(--(?:studio|jk|ed)-[a-z0-9-]+)\s*[),]/g,
+		))
+			usedVars.add(match[1]);
 	}
-	const undefinedVars = [...usedStudioVars]
-		.filter((name) => !definedStudioVars.has(name))
+	for (const file of walkFiles(desktopSrc)) {
+		if (!/\.tsx?$/.test(file) || file.includes(".test.")) continue;
+		const content = fs.readFileSync(file, "utf8");
+		for (const match of content.matchAll(
+			/["'](--(?:studio|jk|ed)-[a-z0-9-]+)["']\s*:/g,
+		))
+			definedVars.add(match[1]);
+		for (const match of content.matchAll(
+			/\.setProperty\(\s*["'](--(?:studio|jk|ed)-[a-z0-9-]+)["']\s*,/g,
+		))
+			definedVars.add(match[1]);
+	}
+	const undefinedVars = [...usedVars]
+		.filter((name) => !definedVars.has(name))
 		.sort();
 	assert.deepEqual(undefinedVars, []);
 

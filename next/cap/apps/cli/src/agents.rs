@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
-use crate::{OutputFormat, atomic, resolve_format, write_json};
+use crate::{FormatArgs, OutputFormat, atomic, resolve_format, write_json};
 
 const BUNDLED_SKILL: &str = include_str!("../skill/cap/SKILL.md");
 
@@ -37,6 +37,9 @@ pub struct AgentsArgs {
 
 #[derive(Subcommand)]
 enum AgentsCommands {
+    /// Detect installed local AI Agent CLIs supported by Jianku Screen Next
+    Detect(FormatArgs),
+    /// Install the jiankuscreen skill and local MCP config for a selected agent
     Install(InstallArgs),
 }
 
@@ -44,7 +47,18 @@ enum AgentsCommands {
 enum AgentTarget {
     Codex,
     Claude,
+    Opencode,
+    Antigravity,
+    Gemini,
     Cursor,
+    Qwen,
+    Kimi,
+    Copilot,
+    Goose,
+    Droid,
+    Amp,
+    Cline,
+    Kilo,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -98,44 +112,63 @@ fn target_name(target: AgentTarget) -> &'static str {
     match target {
         AgentTarget::Codex => "codex",
         AgentTarget::Claude => "claude",
+        AgentTarget::Opencode => "opencode",
+        AgentTarget::Antigravity => "antigravity",
+        AgentTarget::Gemini => "gemini",
         AgentTarget::Cursor => "cursor",
+        AgentTarget::Qwen => "qwen",
+        AgentTarget::Kimi => "kimi",
+        AgentTarget::Copilot => "copilot",
+        AgentTarget::Goose => "goose",
+        AgentTarget::Droid => "droid",
+        AgentTarget::Amp => "amp",
+        AgentTarget::Cline => "cline",
+        AgentTarget::Kilo => "kilo",
+    }
+}
+
+fn target_config_root(home: &Path, target: AgentTarget) -> PathBuf {
+    match target {
+        AgentTarget::Codex => std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex")),
+        AgentTarget::Claude => home.join(".claude"),
+        AgentTarget::Opencode => home.join(".config/opencode"),
+        AgentTarget::Antigravity => home.join(".gemini/antigravity"),
+        AgentTarget::Gemini => home.join(".gemini"),
+        AgentTarget::Cursor => home.join(".cursor"),
+        AgentTarget::Qwen => home.join(".qwen"),
+        AgentTarget::Kimi => home.join(".kimi"),
+        AgentTarget::Copilot => home.join(".copilot"),
+        AgentTarget::Goose => home.join(".config/goose"),
+        AgentTarget::Droid => home.join(".factory"),
+        AgentTarget::Amp => home.join(".config/amp"),
+        AgentTarget::Cline => home.join(".cline"),
+        AgentTarget::Kilo => home.join(".kilocode"),
     }
 }
 
 fn skill_path(target: AgentTarget) -> Result<PathBuf, String> {
     let home = home_dir()?;
-    Ok(match target {
-        AgentTarget::Codex => std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"))
-            .join("skills/cap/SKILL.md"),
-        AgentTarget::Claude => home.join(".claude/skills/cap/SKILL.md"),
-        AgentTarget::Cursor => home.join(".cursor/skills/cap/SKILL.md"),
-    })
+    Ok(target_config_root(&home, target).join("skills/jiankuscreen/SKILL.md"))
 }
 
-// The cap-demo skill installs as a directory sibling of the cap skill.
 fn cap_demo_skill_dir(target: AgentTarget) -> Result<PathBuf, String> {
     let home = home_dir()?;
-    Ok(match target {
-        AgentTarget::Codex => std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"))
-            .join("skills/cap-demo"),
-        AgentTarget::Claude => home.join(".claude/skills/cap-demo"),
-        AgentTarget::Cursor => home.join(".cursor/skills/cap-demo"),
-    })
+    Ok(target_config_root(&home, target).join("skills/jiankuscreen-demo"))
 }
 
 fn mcp_path(target: AgentTarget) -> Result<PathBuf, String> {
     let home = home_dir()?;
     Ok(match target {
-        AgentTarget::Codex => std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"))
-            .join("config.toml"),
+        AgentTarget::Codex => target_config_root(&home, target).join("config.toml"),
         AgentTarget::Claude => home.join(".claude.json"),
+        AgentTarget::Opencode => home.join(".config/opencode/opencode.json"),
+        AgentTarget::Antigravity => home.join(".gemini/antigravity/mcp_config.json"),
+        AgentTarget::Gemini => home.join(".gemini/settings.json"),
         AgentTarget::Cursor => home.join(".cursor/mcp.json"),
+        AgentTarget::Qwen => home.join(".qwen/settings.json"),
+        _ => target_config_root(&home, target).join("mcp.json"),
     })
 }
 
@@ -190,7 +223,7 @@ fn print_changes(changes: &[PlannedChange]) -> Result<(), String> {
 }
 
 fn mcp_value() -> Value {
-    json!({ "command": "cap", "args": ["mcp", "serve"] })
+    json!({ "command": "jiankuscreen", "args": ["mcp", "serve"] })
 }
 
 fn merge_json_mcp(existing: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -206,12 +239,12 @@ fn merge_json_mcp(existing: Option<&[u8]>) -> Result<Vec<u8>, String> {
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(|| "mcpServers must be a JSON object".to_string())?;
-    if let Some(current) = servers.get("cap")
+    if let Some(current) = servers.get("jiankuscreen")
         && current != &mcp_value()
     {
-        return Err("An incompatible MCP server named 'cap' already exists".to_string());
+        return Err("An incompatible MCP server named 'jiankuscreen' already exists".to_string());
     }
-    servers.insert("cap".to_string(), mcp_value());
+    servers.insert("jiankuscreen".to_string(), mcp_value());
     serde_json::to_vec_pretty(&document).map_err(|error| error.to_string())
 }
 
@@ -226,24 +259,26 @@ fn merge_codex_mcp(existing: Option<&str>) -> Result<Vec<u8>, String> {
     let servers = document["mcp_servers"]
         .as_table_mut()
         .ok_or_else(|| "mcp_servers must be a TOML table".to_string())?;
-    if let Some(current) = servers.get("cap") {
+    if let Some(current) = servers.get("jiankuscreen") {
         let command = current.get("command").and_then(Item::as_str);
         let args = current.get("args").and_then(Item::as_array);
-        let compatible = command == Some("cap")
+        let compatible = command == Some("jiankuscreen")
             && args.is_some_and(|args| {
                 args.len() == 2
                     && args.get(0).and_then(toml_edit::Value::as_str) == Some("mcp")
                     && args.get(1).and_then(toml_edit::Value::as_str) == Some("serve")
             });
         if !compatible {
-            return Err("An incompatible MCP server named 'cap' already exists".to_string());
+            return Err(
+                "An incompatible MCP server named 'jiankuscreen' already exists".to_string(),
+            );
         }
     }
-    servers["cap"]["command"] = value("cap");
+    servers["jiankuscreen"]["command"] = value("jiankuscreen");
     let mut args = Array::new();
     args.push("mcp");
     args.push("serve");
-    servers["cap"]["args"] = value(args);
+    servers["jiankuscreen"]["args"] = value(args);
     Ok(document.to_string().into_bytes())
 }
 
@@ -348,7 +383,7 @@ impl InstallArgs {
                     "create"
                 },
                 path,
-                value: json!({ "name": "cap", "command": "cap", "args": ["mcp", "serve"] }),
+                value: json!({ "name": "jiankuscreen", "command": "jiankuscreen", "args": ["mcp", "serve"] }),
                 expected,
                 content: (!unchanged).then_some(merged),
             });
@@ -377,6 +412,7 @@ impl InstallArgs {
 impl AgentsArgs {
     pub fn run(self, global_json: bool) -> Result<(), String> {
         let format = match &self.command {
+            AgentsCommands::Detect(args) => resolve_format(global_json, args.format),
             AgentsCommands::Install(args) => resolve_format(global_json, args.format),
         };
         let result = self.run_inner(global_json);
@@ -390,6 +426,21 @@ impl AgentsArgs {
 
     fn run_inner(self, global_json: bool) -> Result<(), String> {
         match self.command {
+            AgentsCommands::Detect(args) => {
+                let format = resolve_format(global_json, args.format);
+                let agents = cap_cli_install::agent_cli::detect_all_agents();
+                match format {
+                    OutputFormat::Json => write_json(&json!({ "agents": agents })),
+                    OutputFormat::Text => {
+                        for agent in agents {
+                            let status = if agent.installed { "OK" } else { "--" };
+                            let path = agent.path.as_deref().unwrap_or(&agent.install_hint);
+                            println!("[{status}] {:<16} {path}", agent.name);
+                        }
+                        Ok(())
+                    }
+                }
+            }
             AgentsCommands::Install(args) => {
                 let format = resolve_format(global_json, args.format);
                 let changes = args.plan()?;
@@ -426,7 +477,10 @@ impl AgentsArgs {
                 match format {
                     OutputFormat::Json => write_json(&result),
                     OutputFormat::Text => {
-                        println!("Installed Cap agent components for {}.", result.target);
+                        println!(
+                            "Installed Jianku Screen Next agent components for {}.",
+                            result.target
+                        );
                         Ok(())
                     }
                 }
@@ -448,13 +502,13 @@ mod tests {
         let value: Value = serde_json::from_slice(&merged).unwrap();
         assert_eq!(value["setting"], true);
         assert_eq!(value["mcpServers"]["other"]["command"], "other");
-        assert_eq!(value["mcpServers"]["cap"], mcp_value());
+        assert_eq!(value["mcpServers"]["jiankuscreen"], mcp_value());
     }
 
     #[test]
-    fn codex_merge_rejects_conflicting_cap_server() {
+    fn codex_merge_rejects_conflicting_server() {
         let error = merge_codex_mcp(Some(
-            "[mcp_servers.cap]\ncommand = \"different\"\nargs = []\n",
+            "[mcp_servers.jiankuscreen]\ncommand = \"different\"\nargs = []\n",
         ))
         .unwrap_err();
         assert!(error.contains("incompatible"));
@@ -462,7 +516,8 @@ mod tests {
 
     #[test]
     fn codex_merge_is_stable() {
-        let original = "[mcp_servers.cap]\ncommand = \"cap\"\nargs = [\"mcp\", \"serve\"]\n";
+        let original =
+            "[mcp_servers.jiankuscreen]\ncommand = \"jiankuscreen\"\nargs = [\"mcp\", \"serve\"]\n";
         assert_eq!(
             merge_codex_mcp(Some(original)).unwrap(),
             original.as_bytes()

@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
+import { type as ostype } from "@tauri-apps/plugin-os";
 import {
 	createEffect,
 	createMemo,
@@ -52,6 +53,7 @@ const focusModes = [
 export default function Presentation(props: {
 	blocked?: boolean;
 	captureStyle?: CaptureStyle;
+	cameraEnabled?: boolean;
 	onStatus?: (status: PresentationStatus) => void;
 	onBusy?: (busy: boolean) => void;
 }) {
@@ -77,16 +79,21 @@ export default function Presentation(props: {
 	});
 	const optionsReady = createMemo(() => !!options());
 	createEffect(
-		on([() => props.captureStyle, optionsReady], ([style, ready]) => {
-			if (!style || !ready) return;
-			const current = options();
-			if (!current) return;
-			update({
-				...current,
-				project: structuredClone(style.config),
-				outputAspectRatio: style.config.aspectRatio,
-			});
-		}),
+		on(
+			[() => props.captureStyle, () => props.cameraEnabled, optionsReady],
+			([style, cameraEnabled, ready]) => {
+				if (!style || !ready) return;
+				const current = options();
+				if (!current) return;
+				const project = structuredClone(style.config);
+				project.camera.hide = !cameraEnabled || project.camera.hide;
+				update({
+					...current,
+					project,
+					outputAspectRatio: style.config.aspectRatio,
+				});
+			},
+		),
 	);
 	const setActivity = (value: boolean) => {
 		setBusy(value);
@@ -515,11 +522,17 @@ export default function Presentation(props: {
 												class="studio-shortcut"
 												aria-label={localize("焦点快捷键")}
 												value={value()
-													.shortcut.replace("CommandOrControl", "⌘ / Ctrl")
-													.replace("Super", "⌘")
+													.shortcut.replace(
+														"CommandOrControl",
+														ostype() === "macos" ? "⌘" : "Ctrl",
+													)
+													.replace("Super", ostype() === "macos" ? "⌘" : "Win")
 													.replace("Control", "Ctrl")
-													.replace("Shift", "⇧")
-													.replace("Alt", "⌥")
+													.replace(
+														"Shift",
+														ostype() === "macos" ? "⇧" : "Shift",
+													)
+													.replace("Alt", ostype() === "macos" ? "⌥" : "Alt")
 													.replace("Space", localize("空格"))}
 												readOnly
 												disabled={status()?.active || busy()}

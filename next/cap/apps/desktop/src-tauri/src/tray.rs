@@ -723,6 +723,9 @@ fn handle_previous_item_click(app: &AppHandle, path_str: &str) {
 }
 
 pub fn get_tray_icon() -> &'static [u8] {
+    if cfg!(target_os = "windows") {
+        return include_bytes!("../icons/jianku/tray-windows.png");
+    }
     include_bytes!("../icons/tray-default-icon.png")
 }
 
@@ -790,7 +793,7 @@ fn set_tray_icon_for_mode(tray: &TrayIcon<tauri::Wry>, mode: RecordingMode) -> t
 fn set_tray_icon_for_mode(tray: &TrayIcon<tauri::Wry>, mode: RecordingMode) -> tauri::Result<()> {
     let icon = Image::from_bytes(get_mode_icon(mode))?;
     tray.set_icon(Some(icon))?;
-    tray.set_icon_as_template(true)?;
+    tray.set_icon_as_template(cfg!(target_os = "macos"))?;
     Ok(())
 }
 
@@ -801,17 +804,18 @@ fn set_tray_stop_icon(tray: &TrayIcon<tauri::Wry>) -> tauri::Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 fn set_tray_stop_icon(tray: &TrayIcon<tauri::Wry>) -> tauri::Result<()> {
-    let icon = Image::from_bytes(include_bytes!("../icons/tray-stop-icon.png"))?;
+    let bytes: &[u8] = if cfg!(target_os = "windows") {
+        include_bytes!("../icons/jianku/tray-windows-stop.png")
+    } else {
+        include_bytes!("../icons/tray-stop-icon.png")
+    };
+    let icon = Image::from_bytes(bytes)?;
     tray.set_icon(Some(icon))?;
-    tray.set_icon_as_template(true)?;
+    tray.set_icon_as_template(cfg!(target_os = "macos"))?;
     Ok(())
 }
 
 pub fn update_tray_icon_for_mode(app: &AppHandle, mode: RecordingMode) {
-    if cfg!(target_os = "windows") {
-        return;
-    }
-
     let Some(tray) = app.tray_by_id("tray") else {
         return;
     };
@@ -1115,10 +1119,6 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         move |_| {
             is_recording.store(true, Ordering::Relaxed);
 
-            if cfg!(target_os = "windows") {
-                return;
-            }
-
             let Some(tray) = app.tray_by_id("tray") else {
                 return;
             };
@@ -1134,10 +1134,6 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         let is_recording = is_recording.clone();
         move |_| {
             is_recording.store(false, Ordering::Relaxed);
-
-            if cfg!(target_os = "windows") {
-                return;
-            }
 
             let Some(tray) = app_handle.tray_by_id("tray") else {
                 return;

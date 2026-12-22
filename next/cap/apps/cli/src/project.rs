@@ -9,8 +9,17 @@ use serde::Serialize;
 use crate::{OutputFormat, write_json};
 
 pub fn copy(source: PathBuf, destination: PathBuf, format: OutputFormat) -> Result<(), String> {
-    let report = cap_project::create_portable_project_copy(&source, &destination)
-        .map_err(|error| error.to_string())?;
+    let mut external_count = 0usize;
+    let report = cap_project::create_portable_project_copy(&source, &destination, |paths| {
+        external_count = paths.len();
+        paths.is_empty()
+    })
+    .map_err(|error| error.to_string())?;
+    let Some(report) = report else {
+        return Err(format!(
+            "Refusing to embed {external_count} external asset(s) without confirmation"
+        ));
+    };
     match format {
         OutputFormat::Json => write_json(&report),
         OutputFormat::Text => {

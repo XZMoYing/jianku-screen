@@ -15,19 +15,14 @@ import { t as localize } from "~/utils/i18n";
 import type { OrganizationBrandColorSwatch } from "~/utils/organization-branding";
 import { commands } from "~/utils/tauri";
 import IconCapChevronDown from "~icons/cap/chevron-down";
-import IconCapCircleCheck from "~icons/cap/circle-check";
 import { useEditorContext } from "./context";
+import { FontWeightSelect } from "./FontWeightSelect";
 import {
 	applyLingerDurationToKeyboardSegments,
 	generateForStableKeyboardTimeline,
 	keyboardTimelineSignature,
 } from "./keyboard-timing";
-import {
-	FONT_OPTIONS,
-	getTextWeightLabel,
-	KEYBOARD_POSITION_OPTIONS,
-	TEXT_WEIGHT_OPTIONS,
-} from "./text-style";
+import { FONT_OPTIONS, KEYBOARD_POSITION_OPTIONS } from "./text-style";
 import {
 	Field,
 	Input,
@@ -432,62 +427,11 @@ export function KeyboardTab(_props: {
 							</KSelect>
 						</Field>
 
-						<Field name={localize("Font Weight")} inline>
-							<KSelect
-								options={TEXT_WEIGHT_OPTIONS}
-								optionValue="value"
-								optionTextValue="label"
-								value={{
-									label: "Custom",
-									value: getSetting("fontWeight"),
-								}}
-								onChange={(value) => {
-									if (!value) return;
-									updateSetting("fontWeight", value.value);
-								}}
-								itemComponent={(selectItemProps) => (
-									<MenuItem<typeof KSelect.Item>
-										as={KSelect.Item}
-										item={selectItemProps.item}
-									>
-										<KSelect.ItemLabel class="flex-1">
-											{localize(selectItemProps.item.rawValue.label)}
-										</KSelect.ItemLabel>
-										<KSelect.ItemIndicator class="ml-auto text-ed-accent">
-											<IconCapCircleCheck />
-										</KSelect.ItemIndicator>
-									</MenuItem>
-								)}
-							>
-								<KSelect.Trigger class={selectTriggerClass}>
-									<KSelect.Value<{
-										label: string;
-										value: number;
-									}> class="truncate">
-										{(state) =>
-											localize(
-												state.selectedOption()?.label ??
-													getTextWeightLabel(getSetting("fontWeight")),
-											)
-										}
-									</KSelect.Value>
-									<KSelect.Icon>
-										<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
-									</KSelect.Icon>
-								</KSelect.Trigger>
-								<KSelect.Portal>
-									<PopperContent<typeof KSelect.Content>
-										as={KSelect.Content}
-										class={cx(topSlideAnimateClasses, "z-50")}
-									>
-										<MenuItemList<typeof KSelect.Listbox>
-											class="overflow-y-auto max-h-40"
-											as={KSelect.Listbox}
-										/>
-									</PopperContent>
-								</KSelect.Portal>
-							</KSelect>
-						</Field>
+						<FontWeightSelect
+							value={getSetting("fontWeight")}
+							triggerClass={selectTriggerClass}
+							onChange={(value) => updateSetting("fontWeight", value)}
+						/>
 
 						<Field
 							name={localize("Fade Duration")}

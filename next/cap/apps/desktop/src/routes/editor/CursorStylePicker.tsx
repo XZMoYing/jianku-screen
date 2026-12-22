@@ -8,6 +8,7 @@ import { t as localize } from "~/utils/i18n";
 import type { CursorRippleConfig, CursorType } from "~/utils/tauri";
 import macArrow from "../../../../../crates/cursor-info/assets/mac/arrow.svg?raw";
 import tahoeArrow from "../../../../../crates/cursor-info/assets/mac/tahoe/default.svg?raw";
+import shouzhuoArrow from "../../../../../crates/cursor-info/assets/shouzhuo/cursor-arrow-shouzhuo-blue.svg?raw";
 import windowsArrow from "../../../../../crates/cursor-info/assets/windows/arrow.svg?raw";
 import { RgbInput } from "./color-utils";
 import {
@@ -15,6 +16,7 @@ import {
 	type CursorStyle,
 	cursorStyleDescription,
 	cursorStyleOrder,
+	EXTRA_CURSOR_STYLES,
 	selectedCursorStyle,
 } from "./cursor-style";
 import { Field, Section, Slider } from "./ui";
@@ -26,6 +28,14 @@ const CURSOR_FAMILIES = {
 	tahoe: { label: "macOS Tahoe", arrow: tahoeArrow },
 	windows: { label: "Windows", arrow: windowsArrow },
 } satisfies Record<CursorFamily, { label: string; arrow: string }>;
+
+const EXTRA_LABELS: Record<string, string> = {
+	shouzhuo: "守拙",
+	fluidSkydive: "圆角流体",
+	fluidClassic: "经典流体",
+	fluidOsu: "圆环准星",
+	fluidDot: "悬浮光点",
+};
 
 export const DEFAULT_CURSOR_RIPPLE: CursorRippleConfig = {
 	enabled: false,
@@ -55,32 +65,84 @@ function CircleCursor() {
 	);
 }
 
+function ExtraCursorGlyph(props: { style: CursorStyle }) {
+	if (props.style === "shouzhuo") {
+		return <CursorArrow svg={shouzhuoArrow} />;
+	}
+	if (props.style === "fluidSkydive") {
+		return (
+			<svg viewBox="0 0 36 36" class="size-7">
+				<path
+					d="M8 6 L28 19 L18 22 L13 30 Z"
+					fill="currentColor"
+					class="text-ed-text-1"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linejoin="round"
+				/>
+			</svg>
+		);
+	}
+	if (props.style === "fluidClassic") {
+		return (
+			<svg viewBox="0 0 36 36" class="size-7">
+				<path
+					d="M9 5 L27 20 L18 21 L22 30 L17 32 L13 23 L9 27 Z"
+					fill="currentColor"
+					class="text-ed-text-1"
+				/>
+			</svg>
+		);
+	}
+	if (props.style === "fluidOsu") {
+		return (
+			<div class="flex items-center justify-center rounded-full size-7 border-2 border-ed-accent">
+				<span class="rounded-full size-2 bg-ed-accent" />
+			</div>
+		);
+	}
+	return <span class="rounded-full size-4 bg-ed-accent shadow-sm" />;
+}
+
 function CursorStyleCard(props: {
 	style: CursorStyle;
 	recorded: CursorFamily | undefined;
 }) {
-	const label = () =>
-		props.style === "auto"
-			? "Default"
-			: props.style === "circle"
-				? "Circle"
-				: CURSOR_FAMILIES[props.style].label;
+	const label = () => {
+		if (props.style === "auto") return "Default";
+		if (props.style === "circle") return "Circle";
+		if (props.style in EXTRA_LABELS) return EXTRA_LABELS[props.style];
+		return CURSOR_FAMILIES[props.style as CursorFamily].label;
+	};
+
+	const isSystemFamily = (s: CursorStyle): s is CursorFamily =>
+		s === "macos" || s === "tahoe" || s === "windows";
 
 	const tile = () => (
 		<div
 			classList={{ "gap-3": props.style === "auto" }}
-			class="flex justify-center items-center w-full h-[60px] rounded-[10px] transition-shadow bg-ed-card-2 ring-1 ring-ed-line group-hover:ring-ed-line-strong group-data-checked:ring-2 group-data-checked:ring-ed-accent group-data-checked:ring-offset-2 group-data-checked:ring-offset-ed-card group-has-[input:focus-visible]:ring-2 group-has-[input:focus-visible]:ring-ed-accent"
+			class="flex justify-center items-center w-full h-[54px] rounded-[10px] transition-shadow bg-ed-card-2 ring-1 ring-ed-line group-hover:ring-ed-line-strong group-data-checked:ring-2 group-data-checked:ring-ed-accent group-data-checked:ring-offset-2 group-data-checked:ring-offset-ed-card group-has-[input:focus-visible]:ring-2 group-has-[input:focus-visible]:ring-ed-accent"
 		>
 			<Show
-				when={
-					props.style !== "circle" &&
-					(props.style === "auto"
-						? (props.recorded ?? hostCursorFamily())
-						: props.style)
+				when={props.style === "auto" || isSystemFamily(props.style)}
+				fallback={
+					<Show
+						when={props.style === "circle"}
+						fallback={<ExtraCursorGlyph style={props.style} />}
+					>
+						<CircleCursor />
+					</Show>
 				}
-				fallback={<CircleCursor />}
 			>
-				{(family) => <CursorArrow svg={CURSOR_FAMILIES[family()].arrow} />}
+				<CursorArrow
+					svg={
+						CURSOR_FAMILIES[
+							props.style === "auto"
+								? (props.recorded ?? hostCursorFamily())
+								: (props.style as CursorFamily)
+						].arrow
+					}
+				/>
 			</Show>
 			<Show when={props.style === "auto"}>
 				<span class="text-xs font-medium text-ed-text-1">
@@ -109,7 +171,7 @@ function CursorStyleCard(props: {
 				</Tooltip>
 				<span
 					classList={{ hidden: props.style === "auto" }}
-					class="max-w-full text-[11px] font-medium leading-none truncate transition-colors text-ed-text-2 group-hover:text-ed-text-1 group-data-checked:text-ed-text-1"
+					class="max-w-full text-[10.5px] font-medium leading-none truncate transition-colors text-ed-text-2 group-hover:text-ed-text-1 group-data-checked:text-ed-text-1"
 				>
 					{localize(label())}
 				</span>
@@ -126,15 +188,29 @@ export function CursorStyleOptions(props: {
 	return (
 		<Section name={localize("Cursor style")}>
 			<KRadioGroup
-				class="grid grid-cols-4 gap-2"
+				class="flex flex-col gap-2.5"
 				value={selectedCursorStyle(props.value)}
 				onChange={(value) => props.onChange(value as CursorType)}
 			>
-				<For each={cursorStyleOrder(ostype())}>
-					{(style) => (
-						<CursorStyleCard style={style} recorded={props.recorded} />
-					)}
-				</For>
+				<div class="grid grid-cols-4 gap-2">
+					<For each={cursorStyleOrder(ostype())}>
+						{(style) => (
+							<CursorStyleCard style={style} recorded={props.recorded} />
+						)}
+					</For>
+				</div>
+				<div class="flex flex-col gap-1.5 pt-1 border-t border-ed-line">
+					<span class="text-[10.5px] text-ed-text-3">
+						{localize("守拙与流体 SDF 光标")}
+					</span>
+					<div class="grid grid-cols-5 gap-1.5">
+						<For each={EXTRA_CURSOR_STYLES}>
+							{(style) => (
+								<CursorStyleCard style={style} recorded={props.recorded} />
+							)}
+						</For>
+					</div>
+				</div>
 			</KRadioGroup>
 			<p class="text-[11px] leading-relaxed text-ed-text-2">
 				{localize(cursorStyleDescription(selectedCursorStyle(props.value)))}

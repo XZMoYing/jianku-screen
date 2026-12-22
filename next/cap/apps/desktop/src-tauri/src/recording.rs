@@ -1855,7 +1855,7 @@ async fn validate_camera_receiving(
     }
 }
 
-async fn lock_selected_camera(
+pub(crate) async fn lock_selected_camera(
     camera_feed: &kameo::actor::ActorRef<camera::CameraFeed>,
     selected_id: Option<camera::DeviceOrModelID>,
     selected_settings: Option<camera::CameraDeviceSettings>,

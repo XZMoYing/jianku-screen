@@ -64,6 +64,18 @@ async getCliInstallStatus() : Promise<CliInstallStatus> {
 async installCli() : Promise<CliInstallStatus> {
     return await TAURI_INVOKE("install_cli");
 },
+async installCliShim() : Promise<CliInstallStatus> {
+    return await TAURI_INVOKE("install_cli_shim");
+},
+async addCliToPath() : Promise<CliInstallStatus> {
+    return await TAURI_INVOKE("add_cli_to_path");
+},
+async removeCliFromPath() : Promise<CliInstallStatus> {
+    return await TAURI_INVOKE("remove_cli_from_path");
+},
+async migrateLegacyCli() : Promise<CliInstallStatus> {
+    return await TAURI_INVOKE("migrate_legacy_cli");
+},
 async uninstallCli() : Promise<CliInstallStatus> {
     return await TAURI_INVOKE("uninstall_cli");
 },
@@ -349,6 +361,9 @@ async listAudioLibrary() : Promise<AudioLibraryTrack[]> {
 async addAudioLibraryTrack(id: string) : Promise<ImportedAudioTrack> {
     return await TAURI_INVOKE("add_audio_library_track", { id });
 },
+async generateProjectSfx(preset: string) : Promise<GeneratedSfxResult> {
+    return await TAURI_INVOKE("generate_project_sfx", { preset });
+},
 async importAudioTrackFile(sourcePath: string) : Promise<ImportedAudioTrack> {
     return await TAURI_INVOKE("import_audio_track_file", { sourcePath });
 },
@@ -609,14 +624,17 @@ async transcribeAudioCloud(videoPath: string, request: CloudAsrRequest) : Promis
 async getAiEditEnvironment() : Promise<AiEditEnvironment> {
     return await TAURI_INVOKE("get_ai_edit_environment");
 },
+async cancelAiEdit() : Promise<boolean> {
+    return await TAURI_INVOKE("cancel_ai_edit");
+},
 async loadProjectConfigFromDisk(projectPath: string) : Promise<ProjectConfiguration> {
     return await TAURI_INVOKE("load_project_config_from_disk", { projectPath });
 },
 async runAiEditWithApi(projectPath: string, instruction: string, request: AiEditApiRequest) : Promise<AiEditExecutionResult> {
     return await TAURI_INVOKE("run_ai_edit_with_api", { projectPath, instruction, request });
 },
-async runAiEditWithCliAgent(projectPath: string, instruction: string, agent: AiCliAgentKind) : Promise<AiEditExecutionResult> {
-    return await TAURI_INVOKE("run_ai_edit_with_cli_agent", { projectPath, instruction, agent });
+async runAiEditWithCliAgent(projectPath: string, instruction: string, request: AiEditCliRequest) : Promise<AiEditExecutionResult> {
+    return await TAURI_INVOKE("run_ai_edit_with_cli_agent", { projectPath, instruction, request });
 },
 async saveCaptions(videoId: string, captions: CaptionData) : Promise<null> {
     return await TAURI_INVOKE("save_captions", { videoId, captions });
@@ -798,12 +816,12 @@ videoImportProgress: "video-import-progress"
 /** user-defined types **/
 
 export type Action = { type: "copyToClipboard"; source?: ClipboardSource } | { type: "saveToLocation"; dir: string; filenameTemplate?: string | null } | { type: "export"; profile: ExportProfile; destination?: ExportDestination } | { type: "upload"; organizationId?: string | null; copyLink?: boolean; openInBrowser?: boolean } | { type: "revealInFileManager" } | { type: "openFile" } | { type: "runCommand"; program: string; args?: string[]; cwd?: string | null; env?: { [key in string]: string }; useShell?: boolean } | { type: "webhook"; url: string; method?: string; headers?: { [key in string]: string }; bodyTemplate?: string | null } | { type: "recognizeTextToClipboard" } | { type: "notify"; titleTemplate?: string; bodyTemplate?: string } | { type: "openEditor" } | { type: "skipEditor" } | { type: "applyPreset"; name: string } | { type: "deleteLocalFiles" }
-export type AiCliAgentKind = "codex" | "claude"
 export type AiEditApiRequest = { endpoint: string; apiKey: string; model: string; bookmarks?: AiEditBookmarkHint[] }
 export type AiEditBookmarkHint = { label: string; time: number }
-export type AiEditEnvironment = { cliInstalled: boolean; cliOnPath: boolean; cliShimPath: string; cliTargetPath: string; codexPath: string | null; claudePath: string | null }
+export type AiEditCliRequest = { agent: string; customCliPath?: string | null; customCliArgs?: string | null }
+export type AiEditEnvironment = { cliInstalled: boolean; cliOnPath: boolean; cliShimPath: string; cliTargetPath: string; legacyJiankuShimPath: string | null; detectedAgents: DetectedAgentCli[]; codexPath: string | null; claudePath: string | null }
 export type AiEditExecutionResult = { summary: string; appliedActions: string[]; updatedConfig: ProjectConfiguration; changed: boolean }
-export type AiEditSettings = { mode?: string; apiEndpoint?: string; apiKey?: string; apiModel?: string; cliAgent?: AiCliAgentKind }
+export type AiEditSettings = { mode?: string; apiEndpoint?: string; apiKey?: string; apiModel?: string; cliAgent?: string; customCliPath?: string; customCliArgs?: string }
 export type AnimatedGradientCatalog = { defaultConfig: AnimatedGradientConfig; templates: AnimatedGradientPreset[]; controls: AnimatedGradientControl[] }
 export type AnimatedGradientConfig = { colorStops: AnimatedGradientStop[]; direction: number; flowScale: number; flowStrength: number; curvature: number; detail: number; relief: number; light: number; shade: number; ripples: number; grainAmount: number; grainSize: number; exposure: number; contrast: number; vibrance: number; motionSpeed: number; seed: number }
 export type AnimatedGradientControl = { key: AnimatedGradientParameter; label: string; group: string; min: number; max: number; step: number }
@@ -1047,9 +1065,9 @@ export type CaptureWindowWithThumbnail = { id: WindowId; owner_name: string; nam
 export type CliInstallStatus = { installDir: string; shimPath: string; targetPath: string; installed: boolean; onPath: boolean; conflict: string | null; pathEntry: string; shellCommand: string;
 /**
  * Whether the install dir is persisted to the user's shell PATH config (profile/registry),
- * so `jianku` will be available in a new terminal even though it is not on the current PATH.
+ * so `jiankuscreen` will be available in a new terminal even though it is not on the current PATH.
  */
-pathConfigured: boolean }
+pathConfigured: boolean; legacyShimPath: string | null; profilePath: string | null }
 export type ClickSpringConfig = { tension: number; mass: number; friction: number }
 export type ClipAttachmentTiming = "preserveDuration" | "followClipSpeed"
 export type ClipConfiguration = { index: number; offsets: ClipOffsets;
@@ -1135,13 +1153,17 @@ export type CurrentRecording = { target: CurrentRecordingTarget; mode: Recording
 export type CurrentRecordingChanged = null
 export type CurrentRecordingTarget = { window: { id: WindowId; bounds: LogicalBounds | null } } | { screen: { id: DisplayId } } | { area: { screen: DisplayId; bounds: LogicalBounds } } | "camera"
 export type CursorAnimationStyle = "slow" | "smooth" | "mellow" | "fast" | "custom"
-export type CursorConfiguration = { hide: boolean; hideWhenIdle: boolean; hideWhenIdleDelay: number; size: number; type: CursorType; animationStyle: CursorAnimationStyle; tension: number; mass: number; friction: number; raw: boolean; motionBlur: number; useSvg: boolean; rotationAmount?: number; baseRotation?: number; clickSpring?: ClickSpringConfig | null; stopMovementInLastSeconds?: number | null; ripple?: CursorRippleConfig }
+export type CursorConfiguration = { hide: boolean; hideWhenIdle: boolean; hideWhenIdleDelay: number; size: number; type: CursorType; animationStyle: CursorAnimationStyle; tension: number; mass: number; friction: number; raw: boolean; motionBlur: number; useSvg: boolean; rotationAmount?: number; baseRotation?: number; clickSpring?: ClickSpringConfig | null; stopMovementInLastSeconds?: number | null; ripple?: CursorRippleConfig; shouzhuoTheme?: ShouzhuoCursorTheme; clickBounce?: boolean; adaptiveTiltTier?: string; trail?: CursorTrailConfig | null; followTag?: CursorFollowTagConfig | null }
+export type CursorFollowTagConfig = { enabled: boolean; label: string; theme: ShouzhuoCursorTheme; customColor: string | null; stiffness: number; damping: number }
 export type CursorMeta = { imagePath: string; hotspot: XY<number>; shape?: string | null }
 export type CursorRippleConfig = { enabled: boolean; color: [number, number, number]; strength: number; size: number; duration: number }
-export type CursorType = "auto" | "pointer" | "circle" | "macos" | "tahoe" | "windows"
+export type CursorTrailConfig = { enabled: boolean; style: CursorTrailStyle; preset: string; width: number; durationMs: number; opacity: number; glowStrength: number; morphStartSpeed: number; morphFullSpeed: number; physicsMotionBlur: boolean; directionalRecovery: boolean; maxNodes: number; customColor: string; customAccent: string; customTrailColor: string }
+export type CursorTrailStyle = "none" | "comet" | "neon" | "beads" | "minimal" | "fluid"
+export type CursorType = "auto" | "pointer" | "circle" | "macos" | "tahoe" | "windows" | "shouzhuo" | "fluidSkydive" | "fluidClassic" | "fluidOsu" | "fluidDot"
 export type Cursors = { [key in string]: string } | { [key in string]: CursorMeta }
 export type DeletedRecordingBookmark = { bookmark: RecordingBookmark; index: number }
 export type DesktopWallpaper = { path: string; previewPath: string; animated: boolean }
+export type DetectedAgentCli = { id: string; name: string; binary: string; category: string; path: string | null; installed: boolean; supportsSkill: boolean; supportsMcp: boolean; argsTemplate: string; installHint: string }
 export type DetectedDisfluency = { kind: string; startWord: number; endWord: number; phrase: string }
 export type DeviceOrModelID = { DeviceID: string } | { ModelID: ModelIDType }
 export type DevicesUpdated = { cameras: CameraInfo[]; microphones: string[]; permissions: OSPermissionsCheck }
@@ -1254,7 +1276,8 @@ cameraBlurDisabledByCrash?: string | null; updateChannel?: UpdateChannel;
  * while enabled, startup hands off to it and exits, and the native app's
  * own Experimental page hands back. See `gpui_app.rs`.
  */
-enableGpuiApp?: boolean; cloudAsr?: CloudAsrSettings; aiEdit?: AiEditSettings }
+enableGpuiApp?: boolean; cloudAsr?: CloudAsrSettings; aiEdit?: AiEditSettings; defaultCursorStyle?: string | null; defaultCursorTrailStyle?: string | null; defaultCursorClickBounce?: boolean; cliPathDeclined?: boolean }
+export type GeneratedSfxResult = { track: ImportedAudioTrack; cueCount: number; warnings: string[]; peakDbfs: number }
 export type GifExportSettings = { fps: number; resolution_base: XY<number>; quality: GifQuality | null; screen_enhancement?: boolean }
 export type GifQuality = {
 /**
@@ -1444,6 +1467,7 @@ export type ShapeArrowHead = "filled" | "open" | "double"
 export type ShapeKind = "arrow" | "line" | "rectangle" | "ellipse" | "highlight" | "badge"
 export type ShapeSegment = { start: number; end: number; track: number; enabled: boolean; kind: ShapeKind; from: XY<number>; to: XY<number>; strokeColor: string; strokeWidth: number; fill: boolean; fillColor: string; fillOpacity: number; cornerRadius: number; arrowHead: ShapeArrowHead; shadow: number; opacity: number; animationIn: ShapeAnimation; animationOut: ShapeAnimation; animationInDuration: number; animationOutDuration: number; number: number }
 export type SharingMeta = { id: string; link: string; content_hash?: string | null }
+export type ShouzhuoCursorTheme = "shouzhuo" | "claude" | "github" | "deepseek" | "vermilion"
 export type ShowCapWindow = { Main: { init_target_mode: RecordingTargetMode | null } } | { Settings: { page: string | null } } | { Editor: { project_path: string } } | "RecordingsOverlay" | { WindowCaptureOccluder: { screen_id: DisplayId } } | { TargetSelectOverlay: { display_id: DisplayId; target_mode: RecordingTargetMode | null } } | { CaptureArea: { screen_id: DisplayId } } | { Camera: { centered: boolean } } | { InProgressRecording: { countdown: number | null; capture_target?: ScreenCaptureTarget | null } } | "Upgrade" | "ModeSelect" | { ScreenshotEditor: { path: string } } | "Onboarding"
 export type SingleSegment = { display: VideoMeta; camera?: VideoMeta | null; audio?: AudioMeta | null; cursor?: string | null }
 export type Snapshot = { generation: number; phase: Phase | null; mode: RecordingMode | null; shortcut: string | null; error: string | null }

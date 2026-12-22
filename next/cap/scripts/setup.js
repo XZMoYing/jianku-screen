@@ -133,19 +133,47 @@ async function main() {
 	} else if (process.platform === "win32") {
 		cargoConfigContents += FFMPEG_CARGO_ENV;
 
-		await ensureMsvcVersion();
+		const vcComponent =
+			arch === "aarch64"
+				? "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+				: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64";
+		await ensureMsvcVersion(vcComponent);
 
-		const FFMPEG_VERSION = "7.1";
-		const FFMPEG_ZIP_NAME = `ffmpeg-${FFMPEG_VERSION}-full_build-shared`;
-		const FFMPEG_ZIP_URL = `https://github.com/GyanD/codexffmpeg/releases/download/${FFMPEG_VERSION}/${FFMPEG_ZIP_NAME}.zip`;
+		const FFMPEG_ASSETS = {
+			x86_64: {
+				version: "7.1",
+				name: "ffmpeg-7.1-full_build-shared",
+				zip: "ffmpeg-7.1.zip",
+				url: "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-full_build-shared.zip",
+			},
+			aarch64: {
+				version: "7.1.5",
+				name: "ffmpeg-n7.1.5-12-g1fdbca85aa-winarm64-gpl-shared-7.1",
+				zip: "ffmpeg-7.1.5-winarm64-gpl-shared.zip",
+				url: "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-winarm64-gpl-shared-7.1.zip",
+				sha256:
+					"717ed0a06dcdf1b4aee835615d8dcd968b268f89035bf1aba75d055661d29b9f",
+			},
+		};
+		const ffmpegAsset = FFMPEG_ASSETS[arch];
+		if (!ffmpegAsset)
+			throw new Error(`Unsupported Windows arch for FFmpeg: ${arch}`);
 
 		await fs.mkdir(targetDir, { recursive: true });
 
 		let downloadedFfmpeg = false;
-		const ffmpegZip = `ffmpeg-${FFMPEG_VERSION}.zip`;
+		const ffmpegZip = ffmpegAsset.zip;
 		const ffmpegZipPath = path.join(targetDir, ffmpegZip);
-		if (!(await fileExists(ffmpegZipPath))) {
-			const ffmpegZipBytes = await fetch(FFMPEG_ZIP_URL)
+		if (ffmpegAsset.sha256) {
+			const existed = await fileExists(ffmpegZipPath);
+			await downloadVerifiedAsset({
+				name: ffmpegZip,
+				url: ffmpegAsset.url,
+				sha256: ffmpegAsset.sha256,
+			});
+			downloadedFfmpeg = !existed;
+		} else if (!(await fileExists(ffmpegZipPath))) {
+			const ffmpegZipBytes = await fetch(ffmpegAsset.url)
 				.then((r) => r.blob())
 				.then((b) => b.arrayBuffer());
 			await fs.writeFile(ffmpegZipPath, Buffer.from(ffmpegZipBytes));
@@ -154,26 +182,37 @@ async function main() {
 		} else console.log(`Using cached ${ffmpegZip}`);
 
 		const ffmpegDir = path.join(targetDir, "ffmpeg");
-		if (!(await fileExists(ffmpegDir)) || downloadedFfmpeg) {
+		const ffmpegMarkerPath = path.join(ffmpegDir, ".asset.txt");
+		const currentFfmpegMarker = await fs
+			.readFile(ffmpegMarkerPath, "utf-8")
+			.then((value) => value.trim())
+			.catch(() => null);
+		if (
+			!(await fileExists(ffmpegDir)) ||
+			downloadedFfmpeg ||
+			currentFfmpegMarker !== ffmpegAsset.name
+		) {
 			await exec(
 				`Expand-Archive -Path "${ffmpegZipPath}" -DestinationPath "${targetDir}" -Force`,
 				{ shell: "powershell.exe" },
 			);
 			await fs.rm(ffmpegDir, { recursive: true, force: true }).catch(() => {});
-			await fs.rename(path.join(targetDir, FFMPEG_ZIP_NAME), ffmpegDir);
+			await fs.rename(path.join(targetDir, ffmpegAsset.name), ffmpegDir);
+			await fs.writeFile(ffmpegMarkerPath, ffmpegAsset.name);
 			console.log("Extracted ffmpeg");
 		} else console.log("Using cached ffmpeg");
 
-		for (const profile of ["debug", "release"]) {
-			await fs.mkdir(path.join(targetDir, profile), { recursive: true });
+		const ffmpegProfileDirs = windowsProfileDirs();
+		for (const profileDir of ffmpegProfileDirs) {
+			await fs.mkdir(profileDir, { recursive: true });
 			for (const name of await fs.readdir(path.join(ffmpegDir, "bin"))) {
 				await fs.copyFile(
 					path.join(ffmpegDir, "bin", name),
-					path.join(targetDir, profile, name),
+					path.join(profileDir, name),
 				);
 			}
 		}
-		console.log("Copied ffmpeg DLLs to target/debug and target/release");
+		console.log("Copied ffmpeg DLLs to target profile directories");
 
 		if (!(await fileExists(path.join(targetDir, "native-deps"))))
 			await fs.mkdir(path.join(targetDir, "native-deps"), { recursive: true });
@@ -214,7 +253,7 @@ async function main() {
 			"-products",
 			"*",
 			"-requires",
-			"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+			vcComponent,
 			"-property",
 			"installationPath",
 		]);
@@ -223,13 +262,24 @@ async function main() {
 				"Visual Studio C++ build tools installation was not found",
 			);
 
-		const libclangPath = path.join(
-			vcInstallDir.trim(),
-			"VC/Tools/LLVM/x64/bin/libclang.dll",
-		);
-		if (!(await fileExists(libclangPath)))
+		const llvmDirs = arch === "aarch64" ? ["ARM64", "x64"] : ["x64", "ARM64"];
+		let libclangPath = null;
+		for (const llvmDir of llvmDirs) {
+			const candidate = path.join(
+				vcInstallDir.trim(),
+				`VC/Tools/LLVM/${llvmDir}/bin/libclang.dll`,
+			);
+			if (await fileExists(candidate)) {
+				libclangPath = candidate;
+				break;
+			}
+		}
+		if (!libclangPath)
 			throw new Error(
-				`Visual Studio LLVM libclang was not found at ${libclangPath}`,
+				`Visual Studio LLVM libclang was not found under ${path.join(
+					vcInstallDir.trim(),
+					"VC/Tools/LLVM",
+				)}`,
 			);
 
 		cargoConfigContents += `LIBCLANG_PATH = "${libclangPath.replaceAll(
@@ -524,8 +574,7 @@ async function setupWindowsOnnxRuntime() {
 	const dllNames = (await fs.readdir(outputDir)).filter((name) =>
 		name.toLowerCase().endsWith(".dll"),
 	);
-	for (const profile of ["debug", "release"]) {
-		const profileDir = path.join(targetDir, profile);
+	for (const profileDir of windowsProfileDirs()) {
 		await fs.mkdir(profileDir, { recursive: true });
 		for (const name of dllNames) {
 			await fs.copyFile(
@@ -534,9 +583,22 @@ async function setupWindowsOnnxRuntime() {
 			);
 		}
 	}
-	console.log("Copied ONNX Runtime DLLs to target/debug and target/release");
+	console.log("Copied ONNX Runtime DLLs to target profile directories");
 
 	return outputPath;
+}
+
+function windowsProfileDirs() {
+	const profileDirs = [
+		path.join(targetDir, "debug"),
+		path.join(targetDir, "release"),
+	];
+	if (process.env.RUST_TARGET_TRIPLE)
+		for (const profile of ["debug", "release"])
+			profileDirs.push(
+				path.join(targetDir, process.env.RUST_TARGET_TRIPLE, profile),
+			);
+	return profileDirs;
 }
 
 async function setupLinuxOnnxRuntime() {
@@ -774,7 +836,9 @@ async function missingFiles(dir, names) {
 
 const MIN_MSVC_VERSION = [17, 12];
 
-async function ensureMsvcVersion() {
+async function ensureMsvcVersion(
+	component = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+) {
 	const programFilesX86 =
 		process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
 	const vswherePath = path.join(
@@ -788,7 +852,7 @@ async function ensureMsvcVersion() {
 		throw new Error(
 			`Visual Studio Installer not found at ${vswherePath}. ` +
 				`Install "Visual Studio 2022 Build Tools" ${MIN_MSVC_VERSION[0]}.${MIN_MSVC_VERSION[1]} ` +
-				`or newer with the "MSVC v143 - VS 2022 C++ x64/x86 build tools" component, ` +
+				`or newer with the "${component}" component, ` +
 				`then re-run bun run dev.`,
 		);
 	}
@@ -798,7 +862,7 @@ async function ensureMsvcVersion() {
 		"-products",
 		"*",
 		"-requires",
-		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+		component,
 		"-property",
 		"installationVersion",
 	]);

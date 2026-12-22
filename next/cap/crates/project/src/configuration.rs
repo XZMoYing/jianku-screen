@@ -943,7 +943,7 @@ impl VoiceEq {
     }
 }
 
-#[derive(Type, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Type, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum CursorType {
     #[default]
@@ -956,6 +956,11 @@ pub enum CursorType {
     #[serde(rename = "tahoe")]
     MacOSTahoe,
     Windows,
+    Shouzhuo,
+    FluidSkydive,
+    FluidClassic,
+    FluidOsu,
+    FluidDot,
 }
 
 impl CursorType {
@@ -966,7 +971,141 @@ impl CursorType {
             Self::MacOS => Some(CursorFamily::MacOS),
             Self::MacOSTahoe => Some(CursorFamily::MacOSTahoe),
             Self::Windows => Some(CursorFamily::Windows),
-            Self::Auto | Self::Pointer | Self::Circle => None,
+            Self::Auto
+            | Self::Pointer
+            | Self::Circle
+            | Self::Shouzhuo
+            | Self::FluidSkydive
+            | Self::FluidClassic
+            | Self::FluidOsu
+            | Self::FluidDot => None,
+        }
+    }
+
+    pub fn fluid_style_index(&self) -> Option<u32> {
+        match self {
+            Self::FluidSkydive => Some(0),
+            Self::FluidClassic => Some(1),
+            Self::FluidOsu => Some(2),
+            Self::FluidDot => Some(3),
+            _ => None,
+        }
+    }
+
+    pub fn is_shouzhuo(&self) -> bool {
+        matches!(self, Self::Shouzhuo)
+    }
+}
+
+#[derive(Type, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShouzhuoCursorTheme {
+    #[default]
+    Shouzhuo,
+    Claude,
+    Github,
+    Deepseek,
+    Vermilion,
+}
+
+impl ShouzhuoCursorTheme {
+    pub fn accent_rgb(self) -> [u8; 3] {
+        match self {
+            Self::Shouzhuo | Self::Github => [47, 129, 247],
+            Self::Claude => [217, 119, 87],
+            Self::Deepseek => [77, 107, 254],
+            Self::Vermilion => [208, 59, 47],
+        }
+    }
+}
+
+#[derive(Type, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CursorTrailStyle {
+    #[default]
+    None,
+    Comet,
+    Neon,
+    Beads,
+    Minimal,
+    Fluid,
+}
+
+impl CursorTrailStyle {
+    pub fn shader_index(self) -> Option<u32> {
+        match self {
+            Self::None => None,
+            Self::Comet => Some(0),
+            Self::Neon => Some(1),
+            Self::Beads => Some(2),
+            Self::Minimal => Some(3),
+            Self::Fluid => Some(4),
+        }
+    }
+}
+
+#[derive(Type, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CursorTrailConfig {
+    pub enabled: bool,
+    pub style: CursorTrailStyle,
+    pub preset: String,
+    pub width: f32,
+    pub duration_ms: f32,
+    pub opacity: f32,
+    pub glow_strength: f32,
+    pub morph_start_speed: f32,
+    pub morph_full_speed: f32,
+    pub physics_motion_blur: bool,
+    pub directional_recovery: bool,
+    pub max_nodes: u32,
+    pub custom_color: String,
+    pub custom_accent: String,
+    pub custom_trail_color: String,
+}
+
+impl Default for CursorTrailConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            style: CursorTrailStyle::None,
+            preset: "mist".to_string(),
+            width: 10.5,
+            duration_ms: 175.0,
+            opacity: 0.48,
+            glow_strength: 0.22,
+            morph_start_speed: 240.0,
+            morph_full_speed: 1050.0,
+            physics_motion_blur: false,
+            directional_recovery: true,
+            max_nodes: 64,
+            custom_color: "#DCE4F0".to_string(),
+            custom_accent: "#7EC8FF".to_string(),
+            custom_trail_color: String::new(),
+        }
+    }
+}
+
+#[derive(Type, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CursorFollowTagConfig {
+    pub enabled: bool,
+    pub label: String,
+    pub theme: ShouzhuoCursorTheme,
+    pub custom_color: Option<String>,
+    pub stiffness: f32,
+    pub damping: f32,
+}
+
+impl Default for CursorFollowTagConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            label: "Cursor".to_string(),
+            theme: ShouzhuoCursorTheme::Shouzhuo,
+            custom_color: None,
+            stiffness: 280.0,
+            damping: 26.0,
         }
     }
 }
@@ -1131,6 +1270,16 @@ pub struct CursorConfiguration {
     pub stop_movement_in_last_seconds: Option<f32>,
     #[serde(default)]
     pub ripple: CursorRippleConfig,
+    #[serde(default)]
+    pub shouzhuo_theme: ShouzhuoCursorTheme,
+    #[serde(default)]
+    pub click_bounce: bool,
+    #[serde(default = "CursorConfiguration::default_adaptive_tilt_tier")]
+    pub adaptive_tilt_tier: String,
+    #[serde(default)]
+    pub trail: Option<CursorTrailConfig>,
+    #[serde(default)]
+    pub follow_tag: Option<CursorFollowTagConfig>,
 }
 
 impl Default for CursorConfiguration {
@@ -1156,6 +1305,11 @@ impl Default for CursorConfiguration {
             click_spring: None,
             stop_movement_in_last_seconds: None,
             ripple: CursorRippleConfig::default(),
+            shouzhuo_theme: ShouzhuoCursorTheme::default(),
+            click_bounce: false,
+            adaptive_tilt_tier: Self::default_adaptive_tilt_tier(),
+            trail: None,
+            follow_tag: None,
         };
 
         if let Some(preset) = animation_style.preset() {
@@ -1174,6 +1328,10 @@ impl CursorConfiguration {
 
     fn default_rotation_amount() -> f32 {
         0.15
+    }
+
+    fn default_adaptive_tilt_tier() -> String {
+        "default".to_string()
     }
 
     pub fn cursor_type(&self) -> &CursorType {

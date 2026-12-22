@@ -95,9 +95,9 @@ const fn cmd(
 fn build() -> Guide {
     Guide {
         schema_version: GUIDE_SCHEMA_VERSION,
-        binary: env!("CARGO_PKG_NAME"),
+        binary: "jiankuscreen",
         version: env!("CARGO_PKG_VERSION"),
-        description: "Cap screen recording, driven from the command line. Add --json to any command \
+        description: "Jianku Screen Next (简库镜传 Next) from the command line. Add --json to any command \
                       for machine-readable output.",
         output_convention: OutputConvention {
             json_flag: "--json (global) or a command's --format json",
@@ -154,6 +154,42 @@ fn build() -> Guide {
             },
         ],
         commands: vec![
+            cmd(
+                "edit apply",
+                "Apply incremental AI edit actions JSON to a project's project-config.json.",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "edit schema",
+                "Print the supported incremental edit action schema and system prompt.",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "agents detect",
+                "Detect installed local AI Agent CLIs (Codex, Claude Code, OpenCode, Antigravity, Gemini CLI, Cursor CLI, etc.).",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "sfx generate",
+                "Generate an auto-synced procedural SFX WAV track directly from project cursor/keyboard/zoom/transition events.",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "sfx render",
+                "Render a procedural stereo SFX WAV + cue sheet from an actions.json file (Click/Type/Select/Whoosh engines).",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "desktop status|install-cli|install-shim|add-path|remove-path|migrate-legacy|uninstall-cli",
+                "Manage the jiankuscreen CLI shim, PATH persistence, and legacy jianku symlink migration.",
+                OutputMode::SingleJson,
+                &[],
+            ),
             cmd(
                 "doctor",
                 "Environment + capture-readiness diagnostics. Exits 0 even when checks fail; branch on `ok`/`captureReady`.",
@@ -392,6 +428,12 @@ fn build() -> Guide {
             cmd(
                 "automations list",
                 "List the automation rules configured in Cap Desktop (Settings > Automations) that the CLI honors after screenshot/record/upload.",
+                OutputMode::SingleJson,
+                &[],
+            ),
+            cmd(
+                "tui",
+                "Launch the interactive terminal UI. Pass --headless (or global --headless) for non-interactive snapshots, or --headless --stdio for newline-delimited JSON agent control.",
                 OutputMode::SingleJson,
                 &[],
             ),

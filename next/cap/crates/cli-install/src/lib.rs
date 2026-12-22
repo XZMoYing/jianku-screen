@@ -1,8 +1,8 @@
-//! Shared logic for installing the `jianku` CLI shim onto the user's `PATH`.
+//! Shared logic for installing the `jiankuscreen` CLI shim onto the user's `PATH`.
 //!
 //! Used by both the desktop app (via Tauri commands) and the CLI itself
-//! (`jianku desktop status|install-cli|uninstall-cli`) so the two surfaces never
-//! diverge. The shim points at the `cap-cli` binary that sits next to the
+//! (`jiankuscreen desktop status|install-cli|install-shim|add-path|remove-path|migrate-legacy|uninstall-cli`)
+//! so the two surfaces never diverge. The shim points at the `cap-cli` binary that sits next to the
 //! current executable, which is the bundled CLI for both callers.
 
 use serde::Serialize;
@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod agent_cli;
 #[cfg(unix)]
 pub mod appimage;
 
@@ -21,9 +22,16 @@ const BIN_DIR_NAME: &str = "bin";
 const CLI_BINARY_STEM: &str = "cap-cli";
 
 #[cfg(windows)]
-const SHIM_NAME: &str = "jianku.cmd";
+const SHIM_NAME: &str = "jiankuscreen.cmd";
 #[cfg(not(windows))]
-const SHIM_NAME: &str = "jianku";
+const SHIM_NAME: &str = "jiankuscreen";
+
+#[cfg(windows)]
+const LEGACY_SHIM_NAME: &str = "jianku.cmd";
+#[cfg(not(windows))]
+const LEGACY_SHIM_NAME: &str = "jianku";
+
+const PROFILE_MARKER: &str = "# Added by Jianku Screen Next";
 
 #[cfg(windows)]
 const CLI_BINARY_NAME: &str = "cap-cli.exe";
@@ -43,8 +51,10 @@ pub struct CliInstallStatus {
     pub path_entry: String,
     pub shell_command: String,
     /// Whether the install dir is persisted to the user's shell PATH config (profile/registry),
-    /// so `jianku` will be available in a new terminal even though it is not on the current PATH.
+    /// so `jiankuscreen` will be available in a new terminal even though it is not on the current PATH.
     pub path_configured: bool,
+    pub legacy_shim_path: Option<String>,
+    pub profile_path: Option<String>,
 }
 
 fn home_dir() -> Result<PathBuf, String> {
@@ -425,6 +435,44 @@ fn shell_command(install_dir: &Path) -> String {
     }
 }
 
+fn find_legacy_shim() -> Result<Option<PathBuf>, String> {
+    let home = home_dir()?;
+    let target = target_path().ok();
+    for candidate in [
+        home.join(JIANKU_DIR_NAME).join(BIN_DIR_NAME),
+        home.join(".local/bin"),
+    ] {
+        let legacy = candidate.join(LEGACY_SHIM_NAME);
+        if !path_is_present(&legacy) {
+            continue;
+        }
+        let points_to_current = target
+            .as_deref()
+            .is_some_and(|t| shim_points_to(&legacy, t).unwrap_or(false));
+        if points_to_current || shim_is_cap_managed(&legacy) {
+            return Ok(Some(legacy));
+        }
+    }
+    Ok(None)
+}
+
+fn current_profile_path() -> Option<String> {
+    #[cfg(windows)]
+    {
+        Some("User PATH".to_string())
+    }
+    #[cfg(unix)]
+    {
+        let home = dirs::home_dir()?;
+        let shell = env::var("SHELL").unwrap_or_default();
+        let shell_name = Path::new(&shell)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        Some(display_path(&shell_profile(&home, shell_name)))
+    }
+}
+
 pub fn status() -> Result<CliInstallStatus, String> {
     let install_dir = install_dir()?;
     let shim_path = shim_path()?;
@@ -447,6 +495,8 @@ pub fn status() -> Result<CliInstallStatus, String> {
     };
 
     let on_path = path_contains_install_dir(&install_dir);
+    let legacy_shim_path = find_legacy_shim()?.map(|p| display_path(&p));
+    let profile_path = current_profile_path();
 
     Ok(CliInstallStatus {
         install_dir: display_path(&install_dir),
@@ -458,6 +508,8 @@ pub fn status() -> Result<CliInstallStatus, String> {
         path_entry: display_path(&install_dir),
         shell_command: shell_command(&install_dir),
         path_configured: path_persisted(&install_dir, on_path),
+        legacy_shim_path,
+        profile_path,
     })
 }
 
@@ -484,7 +536,7 @@ fn write_shim(shim_path: &Path, target_path: &Path) -> Result<(), String> {
     fs::write(shim_path, contents).map_err(|e| format!("Could not write CLI shim: {e}"))
 }
 
-pub fn install() -> Result<CliInstallStatus, String> {
+pub fn install_shim() -> Result<CliInstallStatus, String> {
     let install_dir = install_dir()?;
     let shim_path = shim_path()?;
     let target_path = target_path()?;
@@ -499,8 +551,6 @@ pub fn install() -> Result<CliInstallStatus, String> {
     fs::create_dir_all(&install_dir).map_err(|e| format!("Could not create CLI directory: {e}"))?;
 
     if path_is_present(&shim_path) {
-        // Repoint our own shim and any other Cap-managed shim (e.g. one left by a previous or moved
-        // install, or by the web installer); only refuse to clobber a genuinely foreign file.
         if !shim_points_to(&shim_path, &target_path)? && !shim_is_cap_managed(&shim_path) {
             return Err(format!(
                 "{} already exists and is not managed by Jianku Screen Next",
@@ -508,8 +558,6 @@ pub fn install() -> Result<CliInstallStatus, String> {
             ));
         }
 
-        // The file may vanish between the check above and here (e.g. a concurrent uninstall); a
-        // NotFound means the goal — no stale shim in the way — is already met, so don't fail on it.
         match fs::remove_file(&shim_path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -518,16 +566,53 @@ pub fn install() -> Result<CliInstallStatus, String> {
     }
 
     write_shim(&shim_path, &target_path)?;
+    status()
+}
 
-    let mut status = status()?;
-    if !status.on_path && ensure_path_persisted(&install_dir) {
-        status.path_configured = true;
+pub fn add_to_path() -> Result<CliInstallStatus, String> {
+    let install_dir = install_dir()?;
+    install_shim()?;
+    let mut current = status()?;
+    if !current.on_path {
+        if !ensure_path_persisted(&install_dir) {
+            return Err(format!(
+                "Could not update shell profile for {}",
+                display_path(&install_dir)
+            ));
+        }
+        current.path_configured = true;
     }
-    Ok(status)
+    Ok(current)
+}
+
+pub fn remove_from_path() -> Result<CliInstallStatus, String> {
+    let install_dir = install_dir()?;
+    remove_path_persisted(&install_dir)?;
+    status()
+}
+
+pub fn migrate_legacy_shim() -> Result<CliInstallStatus, String> {
+    if let Some(legacy) = find_legacy_shim()? {
+        match fs::remove_file(&legacy) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not remove legacy jianku shim: {e}")),
+        }
+    }
+    install_shim()
+}
+
+pub fn install() -> Result<CliInstallStatus, String> {
+    let mut current = install_shim()?;
+    let install_dir = install_dir()?;
+    if !current.on_path && ensure_path_persisted(&install_dir) {
+        current.path_configured = true;
+    }
+    Ok(current)
 }
 
 /// Persist `install_dir` to the user's PATH (shell profile on unix, User registry on Windows) so a
-/// freshly opened terminal can run `jianku`. Idempotent; honours `CAP_NO_MODIFY_PATH`. Returns whether
+/// freshly opened terminal can run `jiankuscreen`. Idempotent; honours `CAP_NO_MODIFY_PATH`. Returns whether
 /// the directory is now persisted. Best-effort: a failure just falls back to the printed command.
 #[cfg(unix)]
 fn ensure_path_persisted(install_dir: &Path) -> bool {
@@ -546,7 +631,63 @@ fn ensure_path_persisted(install_dir: &Path) -> bool {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
-    append_path_export(&shell_profile(&home, shell_name), &needle)
+    let profile = shell_profile(&home, shell_name);
+    if let Some(parent) = profile.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if shell_name == "fish" {
+        append_fish_path(&profile, &needle)
+    } else {
+        append_path_export(&profile, &needle)
+    }
+}
+
+#[cfg(unix)]
+fn remove_path_persisted(install_dir: &Path) -> Result<(), String> {
+    let Some(home) = dirs::home_dir() else {
+        return Ok(());
+    };
+    let needle = display_path(install_dir);
+    for rel in [
+        ".zshrc",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".config/fish/config.fish",
+    ] {
+        let path = home.join(rel);
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some(updated) = strip_managed_path_lines(&content, &needle) else {
+            continue;
+        };
+        fs::write(&path, updated)
+            .map_err(|e| format!("Could not update {}: {e}", display_path(&path)))?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn remove_path_persisted(install_dir: &Path) -> Result<(), String> {
+    let dir = display_path(install_dir).replace('\'', "''");
+    let script = format!(
+        "$d = '{dir}'; \
+         $u = [Environment]::GetEnvironmentVariable('Path', 'User'); \
+         if ($u) {{ \
+           $e = $u -split ';' | Where-Object {{ $_ -and ($_.Trim().ToLower() -ne $d.Trim().ToLower()) }}; \
+           [Environment]::SetEnvironmentVariable('Path', ($e -join ';'), 'User') \
+         }}"
+    );
+    let mut command = powershell_command();
+    let status = command
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .status()
+        .map_err(|e| format!("Could not invoke PowerShell to update PATH: {e}"))?;
+    if !status.success() {
+        return Err("Failed to remove jiankuscreen directory from User PATH".to_string());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -630,6 +771,7 @@ fn shell_profile(home: &Path, shell_name: &str) -> PathBuf {
     match shell_name {
         "zsh" => home.join(".zshrc"),
         "bash" => home.join(".bashrc"),
+        "fish" => home.join(".config/fish/config.fish"),
         "" if home.join(".zshrc").exists() => home.join(".zshrc"),
         _ => home.join(".profile"),
     }
@@ -637,9 +779,15 @@ fn shell_profile(home: &Path, shell_name: &str) -> PathBuf {
 
 #[cfg(unix)]
 fn profile_mentions_dir(home: &Path, needle: &str) -> bool {
-    [".zshrc", ".bashrc", ".bash_profile", ".profile"]
-        .iter()
-        .any(|file| fs::read_to_string(home.join(file)).is_ok_and(|c| c.contains(needle)))
+    [
+        ".zshrc",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".config/fish/config.fish",
+    ]
+    .iter()
+    .any(|file| fs::read_to_string(home.join(file)).is_ok_and(|c| c.contains(needle)))
 }
 
 #[cfg(unix)]
@@ -650,8 +798,57 @@ fn append_path_export(profile: &Path, install_dir: &str) -> bool {
         .create(true)
         .append(true)
         .open(profile)
-        .and_then(|mut file| writeln!(file, "\n# Added by Jianku Screen Next\n{line}"))
+        .and_then(|mut file| writeln!(file, "\n{PROFILE_MARKER}\n{line}"))
         .is_ok()
+}
+
+#[cfg(unix)]
+fn append_fish_path(profile: &Path, install_dir: &str) -> bool {
+    use std::io::Write;
+    let line = format!("fish_add_path \"{install_dir}\"");
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(profile)
+        .and_then(|mut file| writeln!(file, "\n{PROFILE_MARKER}\n{line}"))
+        .is_ok()
+}
+
+#[cfg(unix)]
+fn strip_managed_path_lines(content: &str, needle: &str) -> Option<String> {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut changed = false;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.trim() == PROFILE_MARKER {
+            if let Some(next) = lines.get(i + 1)
+                && next.contains(needle)
+            {
+                changed = true;
+                i += 2;
+                continue;
+            }
+        }
+        if line.contains(needle)
+            && (line.contains("export PATH=") || line.contains("fish_add_path"))
+        {
+            changed = true;
+            i += 1;
+            continue;
+        }
+        out.push(line);
+        i += 1;
+    }
+    if !changed {
+        return None;
+    }
+    let mut joined = out.join("\n");
+    if content.ends_with('\n') && !joined.is_empty() {
+        joined.push('\n');
+    }
+    Some(joined)
 }
 
 pub fn uninstall() -> Result<CliInstallStatus, String> {
@@ -710,7 +907,25 @@ mod tests {
         let home = Path::new("/home/u");
         assert_eq!(shell_profile(home, "zsh"), home.join(".zshrc"));
         assert_eq!(shell_profile(home, "bash"), home.join(".bashrc"));
-        assert_eq!(shell_profile(home, "fish"), home.join(".profile"));
+        assert_eq!(
+            shell_profile(home, "fish"),
+            home.join(".config/fish/config.fish")
+        );
+        assert_eq!(shell_profile(home, "tcsh"), home.join(".profile"));
+    }
+
+    #[test]
+    fn strip_managed_path_lines_preserves_unrelated_entries() {
+        let dir = "/Users/demo/.jianku/bin";
+        let input = format!(
+            "export FOO=1\n\n{PROFILE_MARKER}\nexport PATH=\"{dir}:$PATH\"\nexport BAR=2\n"
+        );
+        let cleaned = strip_managed_path_lines(&input, dir).unwrap();
+        assert!(!cleaned.contains(dir));
+        assert!(!cleaned.contains(PROFILE_MARKER));
+        assert!(cleaned.contains("export FOO=1"));
+        assert!(cleaned.contains("export BAR=2"));
+        assert!(strip_managed_path_lines(&cleaned, dir).is_none());
     }
 
     #[test]

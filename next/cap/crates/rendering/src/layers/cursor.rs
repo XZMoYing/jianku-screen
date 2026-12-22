@@ -50,11 +50,22 @@ fn recorded_image_shape(image: &image::RgbaImage) -> Option<cap_cursor_info::Cur
         .map(Into::into)
 }
 
+const SHOUZHUO_ARROW_SVG: &str =
+    include_str!("../../../cursor-info/assets/shouzhuo/cursor-arrow-shouzhuo-blue.svg");
+const SHOUZHUO_GRAB_SVG: &str =
+    include_str!("../../../cursor-info/assets/shouzhuo/cursor-grab.svg");
+
 pub struct CursorLayer {
     statics: Statics,
     bind_group: Option<BindGroup>,
     cursors: HashMap<String, CursorTexture>,
     circle_cursor: Option<CursorTexture>,
+    shouzhuo_arrow: Option<(ShouzhuoCursorTheme, CursorTexture)>,
+    shouzhuo_grab: Option<CursorTexture>,
+    follow_tag_tex: Option<(String, [u8; 3], CursorTexture)>,
+    follow_tag_uniform_buffer: wgpu::Buffer,
+    follow_tag_bind_group: Option<BindGroup>,
+    fluid: super::fluid_cursor::FluidCursorLayer,
     prev_is_svg_assets_enabled: Option<bool>,
     prev_cursor_type: Option<CursorType>,
     cursor_assets_preloaded: bool,
@@ -209,16 +220,57 @@ impl Statics {
 impl CursorLayer {
     pub fn new(device: &wgpu::Device) -> Self {
         let statics = Statics::new(device);
+        let follow_tag_uniform_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Cursor Follow Tag Uniform Buffer"),
+                contents: bytemuck::cast_slice(&[CursorUniforms::default()]),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let fluid = super::fluid_cursor::FluidCursorLayer::new(device);
 
         Self {
             statics,
             bind_group: None,
             cursors: Default::default(),
             circle_cursor: None,
+            shouzhuo_arrow: None,
+            shouzhuo_grab: None,
+            follow_tag_tex: None,
+            follow_tag_uniform_buffer,
+            follow_tag_bind_group: None,
+            fluid,
             prev_is_svg_assets_enabled: None,
             prev_cursor_type: None,
             cursor_assets_preloaded: false,
         }
+    }
+
+    fn create_follow_tag_texture(
+        constants: &RenderVideoConstants,
+        label: &str,
+        rgb: [u8; 3],
+    ) -> Result<CursorTexture, String> {
+        static TAG_FONTDB: std::sync::OnceLock<resvg::usvg::fontdb::Database> =
+            std::sync::OnceLock::new();
+        let db = TAG_FONTDB.get_or_init(|| {
+            let mut db = resvg::usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            db
+        });
+        let (svg, w, h) = super::fluid_cursor::build_follow_tag_svg(label, rgb);
+        let mut opts = resvg::usvg::Options::default();
+        *opts.fontdb_mut() = db.clone();
+        let tree = resvg::usvg::Tree::from_str(&svg, &opts).map_err(|e| e.to_string())?;
+        let mut pixmap =
+            tiny_skia::Pixmap::new(w * 2, h * 2).ok_or_else(|| "tag pixmap failed".to_string())?;
+        let transform = tiny_skia::Transform::from_scale(2.0, 2.0);
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
+        Ok(CursorTexture::prepare(
+            constants,
+            pixmap.data(),
+            (w * 2, h * 2),
+            XY::new(0.0, 0.0),
+        ))
     }
 
     fn create_circle_cursor(constants: &RenderVideoConstants) -> CursorTexture {
@@ -444,10 +496,12 @@ impl CursorLayer {
         let clip_visibility = uniforms.cursor_clip_visibility.clamp(0.0, 1.0);
         if uniforms.project.cursor.hide || clip_visibility <= f32::EPSILON {
             self.bind_group = None;
+            self.follow_tag_bind_group = None;
             return;
         }
 
         let Some(interpolated_cursor) = &uniforms.interpolated_cursor else {
+            self.follow_tag_bind_group = None;
             return;
         };
 
@@ -513,12 +567,130 @@ impl CursorLayer {
         }
         cursor_opacity *= clip_visibility;
 
-        let cursor_type = uniforms.project.cursor.cursor_type().clone();
+        let cursor_type = *uniforms.project.cursor.cursor_type();
+        let recording_time_ms = segment_frames.recording_time as f64 * 1000.0;
+        let bounce_scale = if uniforms.project.cursor.click_bounce {
+            super::fluid_cursor::eval_shouzhuo_click_scale(cursor, recording_time_ms)
+        } else {
+            1.0
+        };
+        let effective_click_scale = uniforms.cursor_click_scale * bounce_scale;
+        let effective_tilt = super::fluid_cursor::eval_shouzhuo_tilt_radians(
+            [child_motion.x, child_motion.y],
+            &uniforms.project.cursor.adaptive_tilt_tier,
+        )
+        .unwrap_or(uniforms.cursor_x_axis_tilt_radians);
 
-        // The family a cursor id resolves to is baked into its texture, so a
-        // type change has to evict every cached sprite, not just the circle.
+        let base_cursor_px = cursor_height_px(
+            uniforms.display.frame_size[1],
+            uniforms.display.crop_bounds[3] - uniforms.display.crop_bounds[1],
+            uniforms.display.target_size[1],
+            uniforms.cursor_size,
+            1.0,
+        );
+
+        self.fluid.prepare(
+            cursor,
+            uniforms,
+            constants,
+            recording_time_ms,
+            cursor_opacity,
+            base_cursor_px,
+            &cursor_type,
+            effective_click_scale,
+        );
+
+        let cursor_grade = if uniforms.project.color_correction.grade_cursor {
+            uniforms.screen_color_grade
+        } else {
+            ColorGradeUniformParams::IDENTITY
+        };
+
+        self.follow_tag_bind_group = None;
+        if let Some(tag) = &uniforms.project.cursor.follow_tag
+            && tag.enabled
+            && let Some(anchor) = super::fluid_cursor::eval_lagged_follow_tag_pos(
+                cursor,
+                uniforms,
+                recording_time_ms,
+                tag.stiffness,
+                tag.damping,
+            )
+        {
+            let rgb = tag.theme.accent_rgb();
+            let needs_rebuild = match &self.follow_tag_tex {
+                Some((l, c, _)) => l != &tag.label || *c != rgb,
+                None => true,
+            };
+            if needs_rebuild
+                && let Ok(tex) = Self::create_follow_tag_texture(constants, &tag.label, rgb)
+            {
+                self.follow_tag_tex = Some((tag.label.clone(), rgb, tex));
+            }
+            if let Some((_, _, tex)) = &self.follow_tag_tex {
+                let sz = tex.texture.size();
+                let tag_h = (base_cursor_px * 0.56).clamp(22.0, 44.0);
+                let tag_w = tag_h * (sz.width as f32 / sz.height.max(1) as f32);
+                let pos_x = anchor[0] + base_cursor_px * 0.52;
+                let pos_y = anchor[1] + base_cursor_px * 0.54;
+                let tag_uniforms = CursorUniforms {
+                    position_size: [pos_x, pos_y, tag_w, tag_h],
+                    output_size: [
+                        uniforms.output_size.0 as f32,
+                        uniforms.output_size.1 as f32,
+                        0.0,
+                        0.0,
+                    ],
+                    screen_bounds: uniforms.display.target_bounds,
+                    motion_vector_strength: [0.0, 0.0, 0.0, cursor_opacity],
+                    rotation_params: [0.0, 0.0, 0.0, 0.0],
+                    color_adjust_a: cursor_grade.color_adjust_a,
+                    color_adjust_b: cursor_grade.color_adjust_b,
+                    grain_params: cursor_grade.grain_params,
+                };
+                constants.queue.write_buffer(
+                    &self.follow_tag_uniform_buffer,
+                    0,
+                    bytemuck::cast_slice(&[tag_uniforms]),
+                );
+                self.follow_tag_bind_group = Some(constants.device.create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("Cursor Follow Tag Bind Group"),
+                        layout: &self.statics.bind_group_layout,
+                        entries:
+                            &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: self.follow_tag_uniform_buffer.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource:
+                                        wgpu::BindingResource::TextureView(
+                                            &tex.texture.create_view(
+                                                &wgpu::TextureViewDescriptor::default(),
+                                            ),
+                                        ),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: wgpu::BindingResource::Sampler(
+                                        &self.statics.texture_sampler,
+                                    ),
+                                },
+                            ],
+                    },
+                ));
+            }
+        }
+
+        if cursor_type.fluid_style_index().is_some() {
+            self.bind_group = None;
+            return;
+        }
+
         if self.prev_cursor_type.as_ref() != Some(&cursor_type) {
-            self.prev_cursor_type = Some(cursor_type.clone());
+            self.prev_cursor_type = Some(cursor_type);
             self.circle_cursor = None;
             self.cursors.clear();
             self.cursor_assets_preloaded = false;
@@ -535,6 +707,43 @@ impl CursorLayer {
                 self.circle_cursor = Some(Self::create_circle_cursor(constants));
             }
             self.circle_cursor.as_ref().unwrap()
+        } else if cursor_type.is_shouzhuo() {
+            let grabbing = super::fluid_cursor::is_primary_button_down(cursor, recording_time_ms);
+            if grabbing {
+                if self.shouzhuo_grab.is_none() {
+                    self.shouzhuo_grab = CursorTexture::prepare_svg(
+                        constants,
+                        SHOUZHUO_GRAB_SVG,
+                        XY::new(256.0 / 512.0, 300.0 / 512.0),
+                    )
+                    .ok();
+                }
+                let Some(tex) = self.shouzhuo_grab.as_ref() else {
+                    self.bind_group = None;
+                    return;
+                };
+                tex
+            } else {
+                let theme = uniforms.project.cursor.shouzhuo_theme;
+                let needs = !matches!(&self.shouzhuo_arrow, Some((t, _)) if *t == theme);
+                if needs {
+                    let rgb = theme.accent_rgb();
+                    let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                    let colored = SHOUZHUO_ARROW_SVG.replace("#2f81f7", &hex);
+                    if let Ok(tex) = CursorTexture::prepare_svg(
+                        constants,
+                        &colored,
+                        XY::new(122.0 / 512.0, 70.0 / 512.0),
+                    ) {
+                        self.shouzhuo_arrow = Some((theme, tex));
+                    }
+                }
+                let Some((_, tex)) = self.shouzhuo_arrow.as_ref() else {
+                    self.bind_group = None;
+                    return;
+                };
+                tex
+            }
         } else {
             if !self.cursor_assets_preloaded {
                 self.preload_cursor_textures(
@@ -564,13 +773,14 @@ impl CursorLayer {
 
         let size = {
             let display = &uniforms.display;
+            let scale_mult = if cursor_type.is_shouzhuo() { 1.45 } else { 1.0 };
             let size = cursor_height_px(
                 display.frame_size[1],
                 display.crop_bounds[3] - display.crop_bounds[1],
                 display.target_size[1],
                 uniforms.cursor_size,
-                uniforms.cursor_click_scale,
-            );
+                effective_click_scale,
+            ) * scale_mult;
 
             let texture_size_aspect = {
                 let texture_size = cursor_texture.texture.size();
@@ -578,12 +788,10 @@ impl CursorLayer {
             };
 
             Coord::<FrameSpace>::new(if texture_size_aspect > 1.0 {
-                // Wide cursor: base sizing on width to prevent excessive width
                 let width = size;
                 let height = size / texture_size_aspect;
                 XY::new(width, height).into()
             } else {
-                // Tall or square cursor: base sizing on height (current behavior)
                 XY::new(size * texture_size_aspect, size).into()
             })
         };
@@ -594,12 +802,6 @@ impl CursorLayer {
             cursor_texture.hotspot,
             cursor_opacity,
         );
-
-        let cursor_grade = if uniforms.project.color_correction.grade_cursor {
-            uniforms.screen_color_grade
-        } else {
-            ColorGradeUniformParams::IDENTITY
-        };
 
         let cursor_uniforms = CursorUniforms {
             position_size,
@@ -613,8 +815,6 @@ impl CursorLayer {
             motion_vector_strength: [
                 scaled_motion.x,
                 scaled_motion.y,
-                // Pure on/off gate: the amount is baked into the smear
-                // length (scaled_motion), never an opacity mix.
                 if cursor_strength > f32::EPSILON {
                     1.0
                 } else {
@@ -625,7 +825,7 @@ impl CursorLayer {
             rotation_params: [
                 cursor_texture.hotspot.x as f32,
                 uniforms.project.cursor.base_rotation,
-                uniforms.cursor_x_axis_tilt_radians,
+                effective_tilt,
                 cursor_texture.hotspot.y as f32,
             ],
             color_adjust_a: cursor_grade.color_adjust_a,
@@ -646,6 +846,12 @@ impl CursorLayer {
     }
 
     pub fn render(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(tag_bg) = &self.follow_tag_bind_group {
+            pass.set_pipeline(&self.statics.render_pipeline);
+            pass.set_bind_group(0, tag_bg, &[]);
+            pass.draw(0..4, 0..1);
+        }
+        self.fluid.render(pass);
         if let Some(bind_group) = &self.bind_group {
             pass.set_pipeline(&self.statics.render_pipeline);
             pass.set_bind_group(0, bind_group, &[]);

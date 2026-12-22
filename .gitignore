@@ -16,6 +16,8 @@ research/evidence/2026-09-30-round2/
 *.mp4
 *.m4a
 !next/verification/2026-10-12-native-foundation/fixture.cap/content/display.mp4
+!next/cap/apps/desktop/src-tauri/assets/welcome/welcome-film-60s.mp4
+!next/cap/apps/desktop/src-tauri/assets/welcome/welcome-audio-93s.m4a
 
 # Regenerable build output of scripts/build-branding.py: the .icns next to it is
 # committed, so a build never depends on the script having been run.

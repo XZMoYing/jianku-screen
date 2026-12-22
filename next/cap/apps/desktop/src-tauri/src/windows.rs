@@ -1349,11 +1349,11 @@ impl CapWindowId {
         )
     }
 
-    pub fn is_transparent(&self) -> bool {
-        if matches!(self, Self::Settings) {
-            return cfg!(target_os = "macos");
-        }
+    pub fn uses_native_window_frame(&self) -> bool {
+        matches!(self, Self::Settings)
+    }
 
+    pub fn is_transparent(&self) -> bool {
         matches!(
             self,
             Self::Main
@@ -1383,14 +1383,14 @@ impl CapWindowId {
                 Some(Some(LogicalPosition::new(20.0, 32.0)))
             }
             Self::Main => Some(Some(LogicalPosition::new(16.0, 18.0))),
-            Self::Camera
+            Self::Settings
+            | Self::Camera
             | Self::Onboarding
             | Self::WindowCaptureOccluder { .. }
             | Self::CaptureArea
             | Self::RecordingsOverlay
             | Self::RecordingControls
             | Self::TargetSelectOverlay { .. } => None,
-            Self::Settings => Some(Some(LogicalPosition::new(22.0, 22.0))),
             Self::Teleprompter => Some(Some(LogicalPosition::new(14.0, 14.0))),
             _ => Some(None),
         }
@@ -1901,12 +1901,14 @@ impl ShowCapWindow {
                 let should_restore_main_window_inputs = matches!(self, Self::Main { .. });
 
                 if let Self::Onboarding = self {
+                    crate::hide_main_window(app);
                     let _ = window.set_ignore_cursor_events(false);
                 }
 
                 if matches!(self, Self::Main { .. }) {
                     recenter_window_if_offscreen(&window);
                 }
+                let _ = window.set_title(&crate::interface_language::text(app, &window_id.title()));
                 fit_content_window_bounds(&window, &window_id, false).await;
 
                 crate::clean_capture::guarded_show(window.clone(), reveal_generation, true, true)
@@ -2303,7 +2305,7 @@ impl ShowCapWindow {
                 window
             }
             Self::Settings { page } => {
-                let mut builder = self
+                let window = self
                     .window_builder(
                         app,
                         format!("/settings/{}", page.clone().unwrap_or_default()),
@@ -2311,17 +2313,13 @@ impl ShowCapWindow {
                     .resizable(true)
                     .minimizable(true)
                     .maximized(false)
-                    .focused(true);
-
-                #[cfg(target_os = "macos")]
-                {
-                    builder = builder.transparent(true);
-                }
-
-                let window = builder.build()?;
+                    .focused(true)
+                    .build()?;
                 lock_window_text_scale(&window);
 
                 fit_content_window_bounds(&window, &_id, true).await;
+                let _ = window.show();
+                let _ = window.set_focus();
 
                 window
             }
@@ -2508,8 +2506,15 @@ impl ShowCapWindow {
                     }
                 }
 
-                window.show().ok();
-                window.set_focus().ok();
+                // Defer initial show to onboarding.tsx so first-launch cinema sizes to the monitor before frame 0.
+                let failsafe_window = window.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+                    if !failsafe_window.is_visible().unwrap_or(true) {
+                        failsafe_window.show().ok();
+                        failsafe_window.set_focus().ok();
+                    }
+                });
 
                 window
             }
@@ -3449,7 +3454,7 @@ impl ShowCapWindow {
             .devtools(cfg!(debug_assertions));
 
         #[cfg(target_os = "macos")]
-        if matches!(id, CapWindowId::Main) {
+        if matches!(id, CapWindowId::Main | CapWindowId::Onboarding) {
             builder = builder
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
         }
@@ -3495,7 +3500,12 @@ impl ShowCapWindow {
 
         #[cfg(target_os = "macos")]
         {
-            if id.traffic_lights_position().is_some() {
+            if id.uses_native_window_frame() {
+                builder = builder
+                    .decorations(true)
+                    .hidden_title(false)
+                    .title_bar_style(tauri::TitleBarStyle::Visible);
+            } else if id.traffic_lights_position().is_some() {
                 builder = builder
                     .hidden_title(true)
                     .title_bar_style(tauri::TitleBarStyle::Overlay);
@@ -3515,7 +3525,7 @@ impl ShowCapWindow {
             let browser_args_json = serde_json::to_string(&browser_args)
                 .expect("Failed to serialize Windows WebView2 browser arguments");
             builder = builder
-                .decorations(false)
+                .decorations(id.uses_native_window_frame())
                 .zoom_hotkeys_enabled(false)
                 .additional_browser_args(&browser_args)
                 .initialization_script(format!(
@@ -3527,7 +3537,7 @@ impl ShowCapWindow {
         // manager decorations and draw our own chrome (matching the macOS layout).
         #[cfg(target_os = "linux")]
         {
-            builder = builder.decorations(false);
+            builder = builder.decorations(id.uses_native_window_frame());
         }
 
         builder
@@ -4060,9 +4070,7 @@ pub async fn apply_macos_liquid_glass_background(
 
         _window
             .run_on_main_thread(move || {
-                let result = if window.label() == CapWindowId::Main.label()
-                    || window.label() == CapWindowId::Settings.label()
-                {
+                let result = if window.label() == CapWindowId::Main.label() {
                     crate::platform::apply_main_window_liquid_glass_background(
                         &window, _enabled, _radius,
                     )

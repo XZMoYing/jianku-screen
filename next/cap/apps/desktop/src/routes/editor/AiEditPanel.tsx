@@ -1,5 +1,6 @@
 import { Button } from "@cap/ui-solid";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { type as ostype } from "@tauri-apps/plugin-os";
 import { cx } from "cva";
 import {
 	batch,
@@ -16,13 +17,14 @@ import { MotionGroup, MotionSwitch } from "~/components/InterfaceMotion";
 import { generalSettingsStore } from "~/store";
 import { t as localize } from "~/utils/i18n";
 import {
-	type AiCliAgentKind,
 	type AiEditBookmarkHint,
 	type AiEditSettings,
 	commands,
+	type DetectedAgentCli,
 	type ProjectConfiguration,
 } from "~/utils/tauri";
 import IconCheck from "~icons/lucide/check";
+import IconChevronDown from "~icons/lucide/chevron-down";
 import IconCopy from "~icons/lucide/copy";
 import IconEye from "~icons/lucide/eye";
 import IconEyeOff from "~icons/lucide/eye-off";
@@ -30,6 +32,7 @@ import IconRefreshCw from "~icons/lucide/refresh-cw";
 import IconSend from "~icons/lucide/send";
 import IconSettings2 from "~icons/lucide/settings-2";
 import IconSparkles from "~icons/lucide/sparkles";
+import IconSquare from "~icons/lucide/square";
 import IconTerminal from "~icons/lucide/terminal";
 import IconUndo2 from "~icons/lucide/undo-2";
 import { normalizeProject, useEditorContext } from "./context";
@@ -42,7 +45,9 @@ type ResolvedAiEditSettings = {
 	apiEndpoint: string;
 	apiKey: string;
 	apiModel: string;
-	cliAgent: AiCliAgentKind;
+	cliAgent: string;
+	customCliPath: string;
+	customCliArgs: string;
 };
 
 type AiEditLogEntry = {
@@ -61,6 +66,8 @@ const DEFAULT_AI_EDIT: ResolvedAiEditSettings = {
 	apiKey: "",
 	apiModel: "deepseek-chat",
 	cliAgent: "codex",
+	customCliPath: "",
+	customCliArgs: "-p {prompt}",
 };
 
 const API_PRESETS: ReadonlyArray<{
@@ -106,6 +113,10 @@ const QUICK_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
 		prompt: "依据现有字幕，自动裁掉超过 1.2 秒的长停顿，保留自然气口。",
 	},
 	{
+		label: "流体彗星光标",
+		prompt: "将光标切换为流体圆角箭头并开启彗星流光拖尾与点击回弹。",
+	},
+	{
 		label: "柔雾液态键帽",
 		prompt: "开启键盘操作显示，使用柔雾液态玻璃预设与 Q弹果冻曲线。",
 	},
@@ -145,6 +156,7 @@ export function AiEditPanel() {
 	});
 	const [hydrated, setHydrated] = createSignal(false);
 	const [showApiConfig, setShowApiConfig] = createSignal(false);
+	const [showAllAgents, setShowAllAgents] = createSignal(false);
 	const [showKey, setShowKey] = createSignal(false);
 	const [instruction, setInstruction] = createSignal("");
 	const [running, setRunning] = createSignal(false);
@@ -164,7 +176,9 @@ export function AiEditPanel() {
 			apiEndpoint: stored.apiEndpoint || DEFAULT_AI_EDIT.apiEndpoint,
 			apiKey: stored.apiKey ?? "",
 			apiModel: stored.apiModel || DEFAULT_AI_EDIT.apiModel,
-			cliAgent: stored.cliAgent === "claude" ? "claude" : "codex",
+			cliAgent: stored.cliAgent || "codex",
+			customCliPath: stored.customCliPath ?? "",
+			customCliArgs: stored.customCliArgs || DEFAULT_AI_EDIT.customCliArgs,
 		};
 		setDraft(merged);
 		setShowApiConfig(
@@ -174,6 +188,18 @@ export function AiEditPanel() {
 				!merged.apiEndpoint.includes("localhost"),
 		);
 		setHydrated(true);
+	});
+
+	createEffect(() => {
+		const agents = env()?.detectedAgents;
+		if (!agents || draft().cliAgent === "custom") return;
+		const current = agents.find((a) => a.id === draft().cliAgent);
+		if (!current?.installed) {
+			const firstInstalled = agents.find((a) => a.installed);
+			if (firstInstalled && !running()) {
+				updateSettings({ cliAgent: firstInstalled.id });
+			}
+		}
 	});
 
 	const updateSettings = (patch: Partial<ResolvedAiEditSettings>) => {
@@ -187,6 +213,18 @@ export function AiEditPanel() {
 
 	const mode = createMemo<AiEditMode>(() =>
 		draft().mode === "cli" ? "cli" : "api",
+	);
+
+	const installedAgents = createMemo<DetectedAgentCli[]>(() =>
+		(env()?.detectedAgents ?? []).filter((a) => a.installed),
+	);
+
+	const missingAgents = createMemo<DetectedAgentCli[]>(() =>
+		(env()?.detectedAgents ?? []).filter((a) => !a.installed),
+	);
+
+	const selectedAgentMeta = createMemo<DetectedAgentCli | undefined>(() =>
+		(env()?.detectedAgents ?? []).find((a) => a.id === draft().cliAgent),
 	);
 
 	const applyUpdatedConfig = (next: ProjectConfiguration) => {
@@ -233,11 +271,15 @@ export function AiEditPanel() {
 		(draft().apiKey.trim().length > 0 || isLocalOllama());
 
 	const activeCliAgentAvailable = () => {
-		const e = env();
-		if (!e) return false;
-		return draft().cliAgent === "claude"
-			? Boolean(e.claudePath)
-			: Boolean(e.codexPath);
+		if (draft().cliAgent === "custom") {
+			return draft().customCliPath.trim().length > 0;
+		}
+		return Boolean(selectedAgentMeta()?.installed);
+	};
+
+	const activeAgentLabel = () => {
+		if (draft().cliAgent === "custom") return localize("自定义 CLI");
+		return selectedAgentMeta()?.name ?? draft().cliAgent;
 	};
 
 	const runInstruction = async (overrideText?: string) => {
@@ -255,9 +297,12 @@ export function AiEditPanel() {
 		}
 		if (mode() === "cli" && !activeCliAgentAvailable()) {
 			toast.error(
-				localize("未检测到本地 {agent} 命令，可复制协作指令或改用 API 模式", {
-					agent: draft().cliAgent === "claude" ? "Claude Code" : "Codex",
-				}),
+				localize(
+					"未检测到本地 {agent} 命令，可切换其他 Agent 或改用 API 模式",
+					{
+						agent: activeAgentLabel(),
+					},
+				),
 			);
 			return;
 		}
@@ -273,11 +318,17 @@ export function AiEditPanel() {
 							model: draft().apiModel.trim(),
 							bookmarks: collectBookmarks(),
 						})
-					: await commands.runAiEditWithCliAgent(
-							editorInstance.path,
-							text,
-							draft().cliAgent,
-						);
+					: await commands.runAiEditWithCliAgent(editorInstance.path, text, {
+							agent: draft().cliAgent,
+							customCliPath:
+								draft().cliAgent === "custom"
+									? draft().customCliPath.trim()
+									: null,
+							customCliArgs:
+								draft().cliAgent === "custom"
+									? draft().customCliArgs.trim()
+									: null,
+						});
 
 			if (result.changed) {
 				applyUpdatedConfig(result.updatedConfig);
@@ -291,11 +342,7 @@ export function AiEditPanel() {
 					id: Date.now(),
 					timestamp: nowClock(),
 					sourceLabel:
-						mode() === "api"
-							? draft().apiModel
-							: draft().cliAgent === "claude"
-								? "Claude CLI"
-								: "Codex CLI",
+						mode() === "api" ? draft().apiModel : `${activeAgentLabel()} CLI`,
 					instruction: text,
 					summary: result.summary,
 					actions: result.appliedActions,
@@ -312,13 +359,17 @@ export function AiEditPanel() {
 		}
 	};
 
+	const handleCancelRun = async () => {
+		await commands.cancelAiEdit().catch(() => false);
+	};
+
 	const handleInstallCli = async () => {
 		if (installingCli()) return;
 		setInstallingCli(true);
 		try {
-			await commands.installCli();
+			await commands.installCliShim();
 			await refetchEnv();
-			toast.success(localize("简库 CLI 命令已安装"));
+			toast.success(localize("jiankuscreen CLI 命令已安装"));
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : String(error);
 			toast.error(msg);
@@ -331,10 +382,10 @@ export function AiEditPanel() {
 		await flushProjectConfig();
 		const e = env();
 		const cliCmd = e?.cliInstalled
-			? "jianku"
+			? "jiankuscreen"
 			: e?.cliTargetPath
 				? `"${e.cliTargetPath}"`
-				: "jianku";
+				: "jiankuscreen";
 		const projectPath = editorInstance.path;
 		const userGoal =
 			instruction().trim() ||
@@ -342,9 +393,10 @@ export function AiEditPanel() {
 		const prompt = [
 			`请协助我编辑简库镜传 Next 工程：${projectPath}`,
 			`1. 查看工程：${cliCmd} project inspect "${projectPath}" --json`,
-			`2. 读取配置：${cliCmd} project config get "${projectPath}" --json`,
-			`3. 写回修改：${cliCmd} project config set "${projectPath}" --settings-json '<完整JSON>' --json`,
-			`4. 校验工程：${cliCmd} project validate "${projectPath}" --json`,
+			`2. 查看可用动作：${cliCmd} edit schema --json`,
+			`3. 增量修改：${cliCmd} edit apply "${projectPath}" --actions-json '{"summary":"...","actions":[...]}' --json`,
+			`4. 自动音效（可选）：${cliCmd} sfx generate "${projectPath}" --preset narration --json`,
+			`5. 校验工程：${cliCmd} project validate "${projectPath}" --json`,
 			`剪辑目标：${userGoal}`,
 		].join("\n");
 		await writeText(prompt);
@@ -365,13 +417,22 @@ export function AiEditPanel() {
 					timestamp: nowClock(),
 					sourceLabel: "CLI 热加载",
 					instruction: localize("同步外部 CLI 写入的工程配置"),
-					summary: localize("已从磁盘加载最新工程配置（支持 ⌘Z 撤销）"),
+					summary: localize(
+						"已从磁盘加载最新工程配置（支持 {shortcut} 撤销）",
+						{
+							shortcut: ostype() === "macos" ? "⌘Z" : "Ctrl+Z",
+						},
+					),
 					actions: [localize("同步 project-config.json 到实时预览")],
 					changed: true,
 				},
 				...prev.slice(0, 7),
 			]);
-			toast.success(localize("已加载外部 CLI 修改，支持 ⌘Z 一步撤销"));
+			toast.success(
+				localize("已加载外部 CLI 修改，支持 {shortcut} 一步撤销", {
+					shortcut: ostype() === "macos" ? "⌘Z" : "Ctrl+Z",
+				}),
+			);
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : String(error);
 			toast.error(msg);
@@ -413,7 +474,7 @@ export function AiEditPanel() {
 					onClick={() => updateSettings({ mode: "cli" })}
 				>
 					<IconTerminal class="size-3.5 shrink-0" />
-					<span>{localize("CLI 协同")}</span>
+					<span>{localize("Agent CLI")}</span>
 				</button>
 			</MotionGroup>
 
@@ -531,7 +592,7 @@ export function AiEditPanel() {
 							<div class="flex items-center justify-between gap-2">
 								<div class="min-w-0">
 									<div class="flex items-center gap-1.5 text-xs font-medium text-ed-text-1">
-										<span>{localize("简库 CLI 引擎")}</span>
+										<span>jiankuscreen CLI</span>
 										<span
 											class={cx(
 												"rounded-full px-1.5 py-0.5 text-[10px]",
@@ -546,80 +607,122 @@ export function AiEditPanel() {
 										</span>
 									</div>
 									<p class="mt-0.5 text-[11px] leading-snug text-ed-text-3">
-										{localize(
-											"对接上游 CLI 工程协议，可直调本地 Agent 或外部终端协同剪辑。",
-										)}
+										{localize("已自动检测 {count} 个本机 Agent CLI", {
+											count: installedAgents().length,
+										})}
 									</p>
 								</div>
-								<Show when={!env()?.cliInstalled}>
+								<div class="flex items-center gap-1">
 									<EditorButton
 										size="sm"
-										disabled={installingCli()}
-										onClick={() => void handleInstallCli()}
-									>
-										{installingCli()
-											? localize("安装中…")
-											: localize("安装 CLI")}
-									</EditorButton>
-								</Show>
+										tooltipText={localize("重新检测本机 Agent")}
+										leftIcon={<IconRefreshCw />}
+										onClick={() => void refetchEnv()}
+									/>
+									<Show when={!env()?.cliInstalled}>
+										<EditorButton
+											size="sm"
+											disabled={installingCli()}
+											onClick={() => void handleInstallCli()}
+										>
+											{installingCli()
+												? localize("安装中…")
+												: localize("安装 CLI")}
+										</EditorButton>
+									</Show>
+								</div>
 							</div>
 
 							<div class="flex flex-col gap-1.5">
-								<span class="text-[11px] text-ed-text-2">
-									{localize("直调本地 CLI Agent")}
-								</span>
-								<MotionGroup
-									class="jk-ed-seg w-full"
-									label={localize("本地 Agent 选择")}
-								>
-									{(
-										[
-											{
-												id: "codex" as AiCliAgentKind,
-												label: "Codex",
-												ready: Boolean(env()?.codexPath),
-											},
-											{
-												id: "claude" as AiCliAgentKind,
-												label: "Claude Code",
-												ready: Boolean(env()?.claudePath),
-											},
-										] as const
-									).map((item) => (
-										<button
-											type="button"
-											aria-pressed={draft().cliAgent === item.id}
-											class="jk-ed-seg-item flex-1 gap-1 text-[11.5px] outline-hidden"
-											onClick={() => updateSettings({ cliAgent: item.id })}
-										>
-											<span>{item.label}</span>
-											<Show when={item.ready}>
-												<IconCheck class="size-3 text-ed-accent" />
-											</Show>
-										</button>
-									))}
-								</MotionGroup>
-								<p class="text-[10.5px] leading-snug text-ed-text-3">
-									{activeCliAgentAvailable()
-										? localize(
-												"已检测到本机 {agent}，可直接输入指令自动读写当前工程。",
-												{
-													agent:
-														draft().cliAgent === "claude"
-															? "Claude Code"
-															: "Codex",
-												},
-											)
-										: localize(
-												"本机暂未检测到 {agent}，仍可复制下方协作指令到任意终端配合 CLI 剪辑。",
-												{
-													agent:
-														draft().cliAgent === "claude"
-															? "Claude Code"
-															: "Codex",
-												},
+								<div class="flex flex-wrap gap-1.5">
+									<For each={installedAgents()}>
+										{(agent) => (
+											<button
+												type="button"
+												aria-pressed={draft().cliAgent === agent.id}
+												class="jk-ed-tile flex items-center gap-1 h-7 px-2 text-[11px]"
+												onClick={() => updateSettings({ cliAgent: agent.id })}
+											>
+												<IconCheck class="size-3 text-emerald-500 shrink-0" />
+												<span>{agent.name}</span>
+											</button>
+										)}
+									</For>
+									<button
+										type="button"
+										aria-pressed={draft().cliAgent === "custom"}
+										class="jk-ed-tile flex items-center gap-1 h-7 px-2 text-[11px]"
+										onClick={() => updateSettings({ cliAgent: "custom" })}
+									>
+										<IconTerminal class="size-3 shrink-0" />
+										<span>{localize("自定义 CLI")}</span>
+									</button>
+								</div>
+
+								<Show when={draft().cliAgent === "custom"}>
+									<div class="flex flex-col gap-2 rounded-lg border border-ed-line bg-ed-card-2 p-2.5">
+										<Field name={localize("可执行文件 / 命令名")}>
+											<Input
+												type="text"
+												value={draft().customCliPath}
+												placeholder="my-agent"
+												onInput={(e) =>
+													updateSettings({
+														customCliPath: e.currentTarget.value,
+													})
+												}
+											/>
+										</Field>
+										<Field name={localize("参数模板（含 {prompt}）")}>
+											<Input
+												type="text"
+												value={draft().customCliArgs}
+												placeholder="-p {prompt}"
+												onInput={(e) =>
+													updateSettings({
+														customCliArgs: e.currentTarget.value,
+													})
+												}
+											/>
+										</Field>
+									</div>
+								</Show>
+
+								<Show when={missingAgents().length > 0}>
+									<button
+										type="button"
+										class="flex items-center justify-between text-[10.5px] text-ed-text-3 hover:text-ed-text-1 transition-colors py-0.5"
+										onClick={() => setShowAllAgents((v) => !v)}
+									>
+										<span>
+											{localize("查看全部支持列表（{count} 款未安装）", {
+												count: missingAgents().length,
+											})}
+										</span>
+										<IconChevronDown
+											class={cx(
+												"size-3 transition-transform",
+												showAllAgents() && "rotate-180",
 											)}
-								</p>
+										/>
+									</button>
+									<Show when={showAllAgents()}>
+										<div class="grid gap-1 max-h-36 overflow-y-auto custom-scroll pr-0.5">
+											<For each={missingAgents()}>
+												{(agent) => (
+													<div class="flex items-center justify-between gap-2 rounded-md bg-ed-ctl/60 px-2 py-1 text-[10.5px]">
+														<span class="text-ed-text-2 truncate">
+															{agent.name}
+														</span>
+														<code class="font-mono text-[10px] text-ed-text-3 truncate max-w-[140px]">
+															{agent.binary}
+														</code>
+													</div>
+												)}
+											</For>
+										</div>
+									</Show>
+								</Show>
 							</div>
 
 							<div class="grid grid-cols-2 gap-1.5 border-t border-ed-line pt-2.5">
@@ -672,7 +775,10 @@ export function AiEditPanel() {
 					value={instruction()}
 					disabled={running()}
 					placeholder={localize(
-						"输入自然语言剪辑需求，例如：裁掉前 3 秒、在第 8 秒加 2x 缩放、切到莱卡石墨铝键帽…（⌘ + Enter 执行）",
+						"输入自然语言剪辑需求，例如：裁掉前 3 秒、在第 8 秒加 2x 缩放、切到流体彗星光标…（{shortcut} 执行）",
+						{
+							shortcut: ostype() === "macos" ? "⌘ + Enter" : "Ctrl + Enter",
+						},
 					)}
 					class="w-full resize-none rounded-lg border border-ed-line bg-ed-ctl px-2.5 py-2 text-xs leading-relaxed text-ed-text-1 placeholder:text-ed-text-3 outline-hidden transition-colors focus:border-ed-accent"
 					onInput={(e) => setInstruction(e.currentTarget.value)}
@@ -695,14 +801,26 @@ export function AiEditPanel() {
 							{running()
 								? localize("AI 正在剪辑…")
 								: mode() === "cli"
-									? localize("通过 CLI Agent 执行")
+									? localize("通过 {agent} 执行", {
+											agent: activeAgentLabel(),
+										})
 									: localize("应用 AI 剪辑")}
 						</span>
 					</Button>
-					<Show when={projectHistory?.canUndo()}>
+					<Show when={running() && mode() === "cli"}>
 						<EditorButton
 							size="md"
-							tooltipText={localize("撤销上一步修改 (⌘Z)")}
+							tooltipText={localize("中止执行")}
+							leftIcon={<IconSquare />}
+							onClick={() => void handleCancelRun()}
+						/>
+					</Show>
+					<Show when={!running() && projectHistory?.canUndo()}>
+						<EditorButton
+							size="md"
+							tooltipText={localize("撤销上一步修改 ({shortcut})", {
+								shortcut: ostype() === "macos" ? "⌘Z" : "Ctrl+Z",
+							})}
 							leftIcon={<IconUndo2 />}
 							onClick={handleUndoLast}
 						/>

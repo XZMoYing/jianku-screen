@@ -28,12 +28,8 @@ $manifestPath = Join-Path $signingRoot "payload-manifest.json"
 function Get-PayloadDefinitions {
 	return @(
 		[pscustomobject]@{
-			Name = "Cap.exe"
-			Path = Join-Path $releaseRoot "Cap.exe"
-		},
-		[pscustomobject]@{
-			Name = "cap-gpui.exe"
-			Path = Join-Path $WorkspaceRoot "apps/desktop/src-tauri/binaries/cap-gpui-$Target.exe"
+			Name = "Jianku Screen Next.exe"
+			Path = Join-Path $releaseRoot "Jianku Screen Next.exe"
 		},
 		[pscustomobject]@{
 			Name = "cap-cli.exe"
@@ -76,7 +72,8 @@ function Read-Manifest {
 		throw "Payload manifest '$manifestPath' does not exist."
 	}
 	$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-	if ($manifest.schemaVersion -ne 1 -or $manifest.target -ne $Target -or @($manifest.entries).Count -ne 5) {
+	$expectedCount = @(Get-PayloadDefinitions).Count
+	if ($manifest.schemaVersion -ne 1 -or $manifest.target -ne $Target -or @($manifest.entries).Count -ne $expectedCount) {
 		throw "Payload manifest '$manifestPath' has an unexpected schema."
 	}
 	$expectedNames = @(Get-PayloadDefinitions | ForEach-Object Name | Sort-Object)

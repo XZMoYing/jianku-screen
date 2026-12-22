@@ -43,11 +43,12 @@ export default function (props: RouteSectionProps) {
 	});
 
 	const isMacOS = ostype() === "macos";
+	const isOnboarding = () => location.pathname === "/onboarding";
+	const isSettings = () => location.pathname.startsWith("/settings");
 
 	createEffect(() => {
-		void applyMacOSWindowMaterial(
-			location.pathname.startsWith("/settings") ? "settings" : "panel",
-		).catch((error) => {
+		if (isOnboarding() || isSettings()) return;
+		void applyMacOSWindowMaterial("panel").catch((error) => {
 			console.error("Failed to apply macOS window material:", error);
 		});
 	});
@@ -56,11 +57,14 @@ export default function (props: RouteSectionProps) {
 		<WindowChromeContext>
 			<div
 				class={cx(
-					"cap-window-shell flex overflow-hidden flex-col w-screen h-screen max-h-screen divide-y divide-gray-5 bg-gray-1",
-					isMacOS && "rounded-[16px]",
+					"cap-window-shell flex overflow-hidden flex-col w-screen h-screen max-h-screen",
+					isOnboarding()
+						? "jk-onboarding-window-root"
+						: "divide-y divide-gray-5 bg-gray-1",
+					isMacOS && !isOnboarding() && !isSettings() && "rounded-[16px]",
 				)}
 			>
-				<Header />
+				{!isOnboarding() && !isSettings() && <Header />}
 
 				{/* breaks sometimes */}
 				{/* <Transition
@@ -130,7 +134,13 @@ function Inner(props: ParentProps) {
 	const location = useLocation();
 
 	onMount(() => {
-		if (location.pathname !== "/") void getCurrentWindow().show();
+		if (
+			location.pathname !== "/" &&
+			location.pathname !== "/onboarding" &&
+			!location.pathname.startsWith("/settings")
+		) {
+			void getCurrentWindow().show();
+		}
 	});
 
 	return (

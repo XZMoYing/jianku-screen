@@ -443,11 +443,7 @@ export default function Settings(props: RouteSectionProps) {
 
 	return (
 		<div class="cap-settings-shell flex-1 flex flex-row divide-x divide-gray-3 text-[0.875rem] leading-5 overflow-y-hidden">
-			<div
-				class="cap-settings-sidebar flex flex-col h-full bg-gray-2"
-				data-tauri-drag-region
-			>
-				<div class="cap-settings-window-spacer" data-tauri-drag-region />
+			<div class="cap-settings-sidebar flex flex-col h-full bg-gray-2">
 				<button
 					type="button"
 					class="cap-settings-profile flex h-11 gap-2 items-center mx-2 mt-2 mb-3 px-2 py-1.5 rounded-lg text-left transition-colors hover:bg-gray-3"

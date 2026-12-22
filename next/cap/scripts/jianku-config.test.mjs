@@ -32,6 +32,33 @@ test("Windows and Linux packaging only requests the sidecars their build creates
 			),
 			false,
 		);
+		assert.equal(plan.config.bundle.macOS, undefined);
+		if (platform === "win32") {
+			assert.equal(
+				plan.config.bundle.windows.nsis.installerIcon,
+				"icons/jianku/icon.ico",
+			);
+			assert.equal(
+				plan.config.bundle.windows.nsis.headerImage,
+				"assets/jianku-nsis-header.bmp",
+			);
+			assert.equal(
+				plan.config.bundle.windows.nsis.sidebarImage,
+				"assets/jianku-nsis-sidebar.bmp",
+			);
+			assert.deepEqual(plan.config.bundle.windows.nsis.languages, [
+				"SimpChinese",
+				"English",
+			]);
+			assert.equal(
+				plan.config.bundle.windows.wix.bannerPath,
+				"assets/jianku-wix-banner.bmp",
+			);
+			assert.equal(
+				plan.config.bundle.windows.wix.dialogImagePath,
+				"assets/jianku-wix-dialog.bmp",
+			);
+		}
 	}
 });
 

@@ -10,6 +10,7 @@ mod confirmation;
 mod credentials;
 mod developers;
 mod doctor;
+mod edit;
 mod export;
 mod guide;
 mod jobs;
@@ -23,7 +24,9 @@ mod recordings;
 mod screenshot;
 mod selftest;
 mod session;
+mod sfx;
 mod targets;
+mod tui;
 mod update;
 mod upload;
 
@@ -41,118 +44,75 @@ use tracing_subscriber::{filter::LevelFilter, layer::SubscriberExt, util::Subscr
 const TOKIO_WORKER_THREAD_STACK_SIZE: usize = 16 * 1024 * 1024;
 const ANSI_RESET: &str = "\x1b[0m";
 const ANSI_BOLD: &str = "\x1b[1m";
-const ANSI_BLUE: &str = "\x1b[38;2;71;133;255m";
-const ANSI_SOFT_BLUE: &str = "\x1b[38;2;173;201;255m";
-const ANSI_WHITE: &str = "\x1b[38;2;255;255;255m";
-const ANSI_MUTED: &str = "\x1b[38;2;118;128;145m";
+const ANSI_ACCENT: &str = "\x1b[38;2;208;59;47m";
+const ANSI_GRAPHITE: &str = "\x1b[38;2;118;124;134m";
+const ANSI_WHITE: &str = "\x1b[38;2;242;241;236m";
+const ANSI_MUTED: &str = "\x1b[38;2;130;134;142m";
 
 const WELCOME_LINES: &[&[(&str, &str)]] = &[
-    &[(ANSI_BLUE, "      ██████████")],
+    &[(ANSI_GRAPHITE, "  ┌──────────┐  ┌──────────┐")],
     &[
-        (ANSI_BLUE, "    ███"),
-        (ANSI_SOFT_BLUE, "████████"),
-        (ANSI_BLUE, "███"),
-        (ANSI_BOLD, "     ____"),
+        (ANSI_GRAPHITE, "  │ "),
+        (ANSI_ACCENT, "●"),
+        (ANSI_WHITE, "  REC   "),
+        (ANSI_GRAPHITE, "│══│ "),
+        (ANSI_BOLD, "JIANKU   "),
+        (ANSI_GRAPHITE, "│"),
     ],
     &[
-        (ANSI_BLUE, "  ███"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_WHITE, "████████"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_BLUE, "███"),
-        (ANSI_BOLD, "    / ___|__ _ _ __"),
+        (ANSI_GRAPHITE, "  │ "),
+        (ANSI_WHITE, "SCREEN   "),
+        (ANSI_GRAPHITE, "│  │ "),
+        (ANSI_WHITE, "NEXT     "),
+        (ANSI_GRAPHITE, "│"),
     ],
-    &[
-        (ANSI_BLUE, "  ██"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_WHITE, "██████████"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_BLUE, "██"),
-        (ANSI_BOLD, "   | |   / _` | '_ \\"),
-    ],
-    &[
-        (ANSI_BLUE, "  ██"),
-        (ANSI_SOFT_BLUE, "█"),
-        (ANSI_WHITE, "████████████"),
-        (ANSI_SOFT_BLUE, "█"),
-        (ANSI_BLUE, "██"),
-        (ANSI_BOLD, "   | |__| (_| | |_) |"),
-    ],
-    &[
-        (ANSI_BLUE, "  ██"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_WHITE, "██████████"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_BLUE, "██"),
-        (ANSI_BOLD, "    \\____\\__,_| .__/"),
-    ],
-    &[
-        (ANSI_BLUE, "  ███"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_WHITE, "████████"),
-        (ANSI_SOFT_BLUE, "██"),
-        (ANSI_BLUE, "███"),
-        (ANSI_BOLD, "              |_|"),
-    ],
-    &[
-        (ANSI_BLUE, "    ███"),
-        (ANSI_SOFT_BLUE, "████████"),
-        (ANSI_BLUE, "███"),
-    ],
-    &[(ANSI_BLUE, "      ██████████")],
+    &[(ANSI_GRAPHITE, "  └──────────┘  └──────────┘")],
     &[],
     &[(
         ANSI_BOLD,
-        "  Record, edit, and share screen recordings from the command line.",
+        "  简库镜传 Next CLI — 录屏、剪辑、音效合成与导出。",
     )],
     &[],
-    &[(ANSI_BLUE, "  cap record start --screen <id> --detach")],
+    &[(
+        ANSI_ACCENT,
+        "  jiankuscreen record start --screen <id> --detach",
+    )],
     &[(
         ANSI_MUTED,
-        "  cap targets     cap doctor     cap guide --json     cap --help",
+        "  jiankuscreen targets   edit   sfx   agents   doctor   guide --json",
     )],
 ];
 
-/// Long-form help epilogue. Agents read `cap --help` before doing anything, so the conventions they
-/// need to drive the CLI correctly (JSON on stdout, env vars, the canonical workflow) live here.
 const AGENT_HELP: &str = "\
 OUTPUT
   Pass --json (global) for machine-readable JSON on stdout; stderr stays human-readable.
   stdout is the authoritative result. On failure the process exits non-zero and, in --json
   mode, prints a final object/event containing an \"error\" field. Streaming commands (record,
-  export) emit newline-delimited JSON (NDJSON) events. Run `cap guide --json` for the full
-  machine-readable capability + schema manifest.
-
-AUTH
-  `cap upload` authenticates automatically by reusing the login Cap Desktop already stored — no
-  key to copy when you are signed in there. Check with `cap auth status --json`. For headless/CI,
-  create a CLI API key in the Cap dashboard under Settings -> Account and set it as CAP_API_KEY.
+  export) emit newline-delimited JSON (NDJSON) events. Run `jiankuscreen guide --json` for the
+  full machine-readable capability + schema manifest.
 
 ENVIRONMENT
-  CAP_API_KEY         Overrides auth (CLI API key from the Cap dashboard, Settings -> Account);
-                      optional when signed into Cap Desktop.
-  CAP_SERVER_URL      Cap server base URL; defaults to Cap Desktop's server, else https://cap.so.
-  CAP_NO_MODIFY_PATH  Set to skip editing shell profiles during `cap desktop install-cli`.
-  CAP_DESKTOP_FORCE_INSTALL
-                      Force the web installer scripts to replace Cap Desktop before linking the CLI.
+  CAP_NO_MODIFY_PATH  Set to skip editing shell profiles during `jiankuscreen desktop install-cli`.
+  CAP_API_KEY         Optional remote upload auth override.
+  CAP_SERVER_URL      Optional remote server base URL override.
 
 TYPICAL AGENT WORKFLOW
-  cap doctor --json                          # verify permissions & capture readiness
-  cap targets --json                         # discover screens/windows/cameras/mics
-  cap record start --screen <id> --json --detach  # start in background -> {recordingId, pid, path}
-  cap record stop --id <recordingId> --json  # finalize the .cap recording
-  cap project validate <path.cap> --json     # confirm the recording is complete
-  cap export <path.cap> --output out.mp4 --json
-  cap upload out.mp4 --json                   # get a shareable link (needs CAP_API_KEY)";
+  jiankuscreen doctor --json                          # verify permissions & capture readiness
+  jiankuscreen targets --json                         # discover screens/windows/cameras/mics
+  jiankuscreen agents detect --json                   # detect installed local AI Agent CLIs
+  jiankuscreen record start --screen <id> --json --detach
+  jiankuscreen record stop --id <recordingId> --json
+  jiankuscreen project validate <path.jks> --json
+  jiankuscreen edit apply <path.jks> --actions-json '[...]' --json
+  jiankuscreen sfx generate <path.jks> --preset narration --json
+  jiankuscreen export <path.jks> --output out.mp4 --json";
 
 #[derive(Parser)]
 #[command(
-    name = "cap",
+    name = "jiankuscreen",
     version,
-    about = "Cap screen recording from the command line",
-    long_about = "Cap screen recording from the command line.\n\nDesigned to be driven by automation and AI agents: add --json to any command for \
-machine-readable output. See the sections below for the JSON convention, environment variables, and \
-the canonical record -> export -> upload workflow.",
+    about = "Jianku Screen Next (简库镜传 Next) from the command line",
+    long_about = "Jianku Screen Next (简库镜传 Next) command-line interface.\n\nDesigned for terminals, automation, and AI agents (OpenCode, Claude Code, Codex, Antigravity, Gemini CLI, Cursor CLI, etc.): add --json to any command for machine-readable output.",
     after_help = AGENT_HELP,
     after_long_help = AGENT_HELP
 )]
@@ -162,6 +122,9 @@ struct Cli {
     /// Emit machine-readable JSON to stdout (overrides each command's --format)
     #[arg(long, global = true)]
     json: bool,
+    /// Run in non-interactive headless mode for AI agents, CI, and pipes (never opens TUI)
+    #[arg(long, global = true)]
+    headless: bool,
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -235,10 +198,16 @@ enum Commands {
     Selftest(selftest::SelftestArgs),
     /// Print CLI version and execution context
     Version(FormatArgs),
-    /// Inspect or manage the desktop-installed `cap` shim
+    /// Inspect or manage the desktop-installed `jiankuscreen` shim
     Desktop(DesktopArgs),
     /// Print the machine-readable capability & JSON-schema manifest for agents
     Guide(FormatArgs),
+    /// Apply incremental edit actions to a project configuration
+    Edit(edit::EditArgs),
+    /// Open the interactive terminal UI (or pass --headless / --json for agent-friendly mode)
+    Tui(tui::TuiArgs),
+    /// Synthesize procedural sound effects (Click/Type/Select/Whoosh)
+    Sfx(sfx::SfxArgs),
     /// List automation rules shared with Cap Desktop
     Automations(AutomationsArgs),
     /// Generate shell completion scripts
@@ -317,7 +286,7 @@ enum TargetCommands {
 }
 
 #[derive(Args)]
-struct FormatArgs {
+pub struct FormatArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     format: OutputFormat,
 }
@@ -414,11 +383,19 @@ struct DesktopArgs {
 
 #[derive(Subcommand)]
 enum DesktopCommands {
-    /// Show whether the `cap` shim is installed and on PATH
+    /// Show whether the `jiankuscreen` shim is installed and on PATH
     Status(FormatArgs),
-    /// Install the `cap` shim onto your PATH
+    /// Install the `jiankuscreen` shim and add its directory to PATH
     InstallCli(FormatArgs),
-    /// Remove the `cap` shim from your PATH
+    /// Install only the `jiankuscreen` symlink without modifying PATH
+    InstallShim(FormatArgs),
+    /// Add the `jiankuscreen` directory to your persistent PATH
+    AddPath(FormatArgs),
+    /// Remove the `jiankuscreen` directory from your persistent PATH
+    RemovePath(FormatArgs),
+    /// Remove a legacy `jianku` symlink and install `jiankuscreen`
+    MigrateLegacy(FormatArgs),
+    /// Remove the `jiankuscreen` shim
     UninstallCli(FormatArgs),
 }
 
@@ -601,7 +578,22 @@ fn main() {
 
 async fn run(cli: Cli) -> Result<(), String> {
     let json = cli.json;
+    let headless = cli.headless || tui::env_headless();
     let Some(command) = cli.command else {
+        if headless && !json {
+            return tui::emit_headless_snapshot(OutputFormat::Text);
+        }
+        if !headless && !json && std::io::stdin().is_terminal() && stdout().is_terminal() {
+            return tui::run(
+                tui::TuiArgs {
+                    headless: false,
+                    stdio: false,
+                    format: OutputFormat::Text,
+                },
+                false,
+                false,
+            );
+        }
         return print_welcome(json);
     };
 
@@ -672,6 +664,9 @@ async fn run(cli: Cli) -> Result<(), String> {
             let format = resolve_format(json, args.format);
             finish_json(format, guide::run(format))
         }
+        Commands::Edit(args) => args.run(json),
+        Commands::Tui(args) => tui::run(args, json, headless),
+        Commands::Sfx(args) => args.run(json),
         Commands::Automations(args) => match args.command {
             AutomationsCommands::List(a) => {
                 let format = resolve_format(json, a.format);
@@ -688,9 +683,10 @@ async fn run(cli: Cli) -> Result<(), String> {
 fn print_welcome(json: bool) -> Result<(), String> {
     if json {
         return write_json(&serde_json::json!({
-            "name": "cap",
-            "about": "Cap screen recording from the command line",
-            "commands": ["record", "targets", "doctor", "guide", "upload"],
+            "name": "jiankuscreen",
+            "about": "Jianku Screen Next (简库镜传 Next) from the command line",
+            "commands": ["tui", "record", "edit", "sfx", "targets", "agents", "doctor", "guide", "export"],
+            "headless": true,
         }));
     }
 
@@ -811,6 +807,34 @@ impl DesktopArgs {
                     emit_install_status(cap_cli_install::install(), format),
                 )
             }
+            DesktopCommands::InstallShim(args) => {
+                let format = resolve_format(json, args.format);
+                (
+                    format,
+                    emit_install_status(cap_cli_install::install_shim(), format),
+                )
+            }
+            DesktopCommands::AddPath(args) => {
+                let format = resolve_format(json, args.format);
+                (
+                    format,
+                    emit_install_status(cap_cli_install::add_to_path(), format),
+                )
+            }
+            DesktopCommands::RemovePath(args) => {
+                let format = resolve_format(json, args.format);
+                (
+                    format,
+                    emit_install_status(cap_cli_install::remove_from_path(), format),
+                )
+            }
+            DesktopCommands::MigrateLegacy(args) => {
+                let format = resolve_format(json, args.format);
+                (
+                    format,
+                    emit_install_status(cap_cli_install::migrate_legacy_shim(), format),
+                )
+            }
             DesktopCommands::UninstallCli(args) => {
                 let format = resolve_format(json, args.format);
                 (
@@ -848,6 +872,14 @@ fn emit_install_status(
             println!("target: {}", status.target_path);
             println!("installed: {}", status.installed);
             println!("on PATH: {}", status.on_path);
+            if let Some(legacy) = &status.legacy_shim_path {
+                println!(
+                    "legacy jianku shim detected: {legacy} (run `jiankuscreen desktop migrate-legacy`)"
+                );
+            }
+            if let Some(profile) = &status.profile_path {
+                println!("PATH profile: {profile}");
+            }
             if let Some(conflict) = &status.conflict {
                 println!("conflict: {conflict}");
             }

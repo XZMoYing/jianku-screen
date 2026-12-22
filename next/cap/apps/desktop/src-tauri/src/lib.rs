@@ -7009,6 +7009,10 @@ fn specta_builder() -> tauri_specta::Builder {
             diagnostics::reveal_diagnostic_report,
             cli::get_cli_install_status,
             cli::install_cli,
+            cli::install_cli_shim,
+            cli::add_cli_to_path,
+            cli::remove_cli_from_path,
+            cli::migrate_legacy_cli,
             cli::uninstall_cli,
             recording::start_recording,
             recording::stop_recording,
@@ -7104,6 +7108,7 @@ fn specta_builder() -> tauri_specta::Builder {
             get_system_audio_waveforms,
             audio_library::list_audio_library,
             audio_library::add_audio_library_track,
+            audio_library::generate_project_sfx,
             audio_library::import_audio_track_file,
             start_playback,
             get_editor_preview_resolutions,
@@ -7189,6 +7194,7 @@ fn specta_builder() -> tauri_specta::Builder {
             captions::transcribe_audio,
             cloud_asr::transcribe_audio_cloud,
             ai_edit::get_ai_edit_environment,
+            ai_edit::cancel_ai_edit,
             ai_edit::load_project_config_from_disk,
             ai_edit::run_ai_edit_with_api,
             ai_edit::run_ai_edit_with_cli_agent,
@@ -8737,11 +8743,12 @@ fn handle_run_event(_handle: &AppHandle, event: tauri::RunEvent) {
                 return;
             }
 
-            let has_window = _handle.webview_windows().iter().any(|(label, _)| {
+            let has_window = _handle.webview_windows().iter().any(|(label, window)| {
                 label.starts_with("editor-")
                     || label.starts_with("screenshot-editor-")
                     || label.as_str() == "settings"
                     || label.as_str() == "signin"
+                    || (label.as_str() == "onboarding" && window.is_visible().unwrap_or(false))
                     || (should_focus_onboarding && label.as_str() == "onboarding")
             });
 
@@ -8749,11 +8756,13 @@ fn handle_run_event(_handle: &AppHandle, event: tauri::RunEvent) {
                 if let Some(window) = _handle
                     .webview_windows()
                     .iter()
-                    .find(|(label, _)| {
+                    .find(|(label, window)| {
                         label.starts_with("editor-")
                             || label.starts_with("screenshot-editor-")
                             || label.as_str() == "settings"
                             || label.as_str() == "signin"
+                            || (label.as_str() == "onboarding"
+                                && window.is_visible().unwrap_or(false))
                             || (should_focus_onboarding && label.as_str() == "onboarding")
                     })
                     .map(|(_, window)| window.clone())

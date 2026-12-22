@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { jiankuBuildConfiguration } from "./jianku-config.mjs";
+import { packageMacDmg } from "./jianku-dmg.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const desktop = path.join(root, "apps/desktop");
@@ -32,11 +33,33 @@ for (const key of [
 	delete environment[key];
 }
 
-function run(command, args, cwd = root, timeout) {
+function parseTargetOption(args) {
+	for (let i = 0; i < args.length; i += 1) {
+		const arg = args[i];
+		if (arg === "--target") {
+			const value = args[i + 1];
+			if (!value || value.startsWith("--")) {
+				throw new Error("缺少 --target 目标三元组参数");
+			}
+			return value;
+		}
+		if (arg.startsWith("--target=")) {
+			const value = arg.slice("--target=".length);
+			if (!value) throw new Error("缺少 --target 目标三元组参数");
+			return value;
+		}
+	}
+	return null;
+}
+
+const explicitTarget = parseTargetOption(process.argv.slice(3));
+
+function run(command, args, cwd = root, timeout, extraEnv = undefined) {
 	const result = spawnSync(command, args, {
 		cwd,
-		env: environment,
+		env: extraEnv ? { ...environment, ...extraEnv } : environment,
 		stdio: "inherit",
+		shell: process.platform === "win32" && command === "bun",
 		timeout,
 	});
 	if (result.error) throw result.error;
@@ -77,7 +100,12 @@ function prepareEnvironment() {
 }
 
 function buildSidecars() {
-	run("node", ["scripts/build-android-capture.mjs"]);
+	if (
+		process.platform === "darwin" &&
+		(!explicitTarget || explicitTarget.endsWith("apple-darwin"))
+	) {
+		run("node", ["scripts/build-android-capture.mjs"]);
+	}
 	run("cargo", [
 		"build",
 		"--locked",
@@ -85,6 +113,7 @@ function buildSidecars() {
 		"cap-muxer",
 		"-p",
 		"cap",
+		...(explicitTarget ? ["--target", explicitTarget] : []),
 		...(profile === "release" ? ["--release"] : []),
 	]);
 	const host = spawnSync("rustc", ["-vV"], {
@@ -92,9 +121,13 @@ function buildSidecars() {
 		encoding: "utf8",
 	});
 	if (host.status !== 0) throw new Error("无法读取 Rust 主机目标");
-	const triple = host.stdout.match(/^host:\s*(.+)$/m)?.[1]?.trim();
-	if (!triple) throw new Error("Rust 主机目标缺失");
-	const extension = process.platform === "win32" ? ".exe" : "";
+	const hostTriple = host.stdout.match(/^host:\s*(.+)$/m)?.[1]?.trim();
+	if (!hostTriple) throw new Error("Rust 主机目标缺失");
+	const triple = explicitTarget ?? hostTriple;
+	const extension = triple.includes("windows") ? ".exe" : "";
+	const builtDir = explicitTarget
+		? path.join(root, "target", explicitTarget, profile)
+		: path.join(root, "target", profile);
 	const binaries = path.join(desktop, "src-tauri/binaries");
 	mkdirSync(binaries, { recursive: true });
 	for (const [source, target] of [
@@ -103,11 +136,11 @@ function buildSidecars() {
 		["cap", "cap-exporter"],
 	]) {
 		copyFileSync(
-			path.join(root, "target", profile, source + extension),
+			path.join(builtDir, source + extension),
 			path.join(binaries, `${target}-${triple}${extension}`),
 		);
 	}
-	if (process.platform === "darwin") {
+	if (process.platform === "darwin" && triple.endsWith("apple-darwin")) {
 		run("xcrun", [
 			"swiftc",
 			"-O",
@@ -132,7 +165,13 @@ function buildSidecars() {
 			"scripts/ios-device-capture.plist",
 		]);
 	}
-	run("node", ["scripts/prepare.js"], desktop);
+	run(
+		"node",
+		["scripts/prepare.js", ...(profile === "release" ? ["--release"] : [])],
+		desktop,
+		undefined,
+		{ RUST_TARGET_TRIPLE: triple },
+	);
 }
 
 function removeSigningTemps(directory) {
@@ -156,12 +195,19 @@ function nestedFrameworks(directory) {
 
 function signMacBundle() {
 	if (process.platform !== "darwin") return;
-	const loginKeychain = path.join(homedir(), "Library/Keychains/login.keychain-db");
+	const loginKeychain = path.join(
+		homedir(),
+		"Library/Keychains/login.keychain-db",
+	);
 	const loginIdentities = existsSync(loginKeychain)
-		? spawnSync("security", ["find-identity", "-p", "codesigning", loginKeychain], {
-				env: environment,
-				encoding: "utf8",
-			})
+		? spawnSync(
+				"security",
+				["find-identity", "-p", "codesigning", loginKeychain],
+				{
+					env: environment,
+					encoding: "utf8",
+				},
+			)
 		: null;
 	const localSignMatch =
 		loginIdentities?.status === 0
@@ -178,6 +224,7 @@ function signMacBundle() {
 	const app = path.join(
 		root,
 		"target",
+		...(explicitTarget ? [explicitTarget] : []),
 		profile,
 		"bundle/macos/Jianku Screen Next.app",
 	);
@@ -254,11 +301,12 @@ function main() {
 			"build",
 			"release",
 			"sign",
+			"dmg",
 			"config",
 		].includes(command)
 	) {
 		throw new Error(
-			"用法：node scripts/jianku.mjs setup|frontend|check|build|release|sign|config [darwin|win32|linux]",
+			"用法：node scripts/jianku.mjs setup|frontend|check|build|release|sign|dmg|config [darwin|win32|linux]",
 		);
 	}
 	if (command === "config") {
@@ -274,10 +322,17 @@ function main() {
 	prepareEnvironment();
 	if (command === "sign") {
 		signMacBundle();
+	} else if (command === "dmg") {
+		packageMacDmg(
+			process.argv[3] === "debug" ? "debug" : "release",
+			explicitTarget,
+		);
 	} else if (command === "setup") {
 		run("bun", ["install", "--frozen-lockfile"]);
 		run("node", ["scripts/setup.js"]);
-		run("node", ["scripts/build-android-capture.mjs"]);
+		if (process.platform === "darwin") {
+			run("node", ["scripts/build-android-capture.mjs"]);
+		}
 	} else if (command === "frontend") {
 		run("bun", ["run", "build"], desktop);
 	} else {
@@ -286,9 +341,19 @@ function main() {
 		if (command === "check") {
 			environment.TAURI_CONFIG = JSON.stringify(config);
 			run("cargo", ["fmt", "--all", "--check"]);
-			run("cargo", ["check", "--locked", "-p", "cap-desktop"]);
+			run("cargo", [
+				"check",
+				"--locked",
+				"-p",
+				"cap-desktop",
+				...(explicitTarget ? ["--target", explicitTarget] : []),
+			]);
 		} else {
 			buildSidecars();
+			const configDir = path.join(root, "target");
+			mkdirSync(configDir, { recursive: true });
+			const configPath = path.join(configDir, "jianku-tauri-config.json");
+			writeFileSync(configPath, JSON.stringify(config, null, 2));
 			run(
 				"bun",
 				[
@@ -296,14 +361,20 @@ function main() {
 					"tauri",
 					"build",
 					...(profile === "debug" ? ["--debug"] : []),
+					...(explicitTarget ? ["--target", explicitTarget] : []),
 					"--bundles",
 					bundle,
 					"--config",
-					JSON.stringify(config),
+					configPath,
 				],
 				desktop,
 			);
-			signMacBundle();
+			if (
+				process.platform === "darwin" &&
+				(!explicitTarget || explicitTarget.endsWith("apple-darwin"))
+			) {
+				signMacBundle();
+			}
 		}
 	}
 }

@@ -272,6 +272,14 @@ pub struct GeneralSettingsStore {
     pub cloud_asr: CloudAsrSettings,
     #[serde(default)]
     pub ai_edit: AiEditSettings,
+    #[serde(default)]
+    pub default_cursor_style: Option<String>,
+    #[serde(default)]
+    pub default_cursor_trail_style: Option<String>,
+    #[serde(default)]
+    pub default_cursor_click_bounce: bool,
+    #[serde(default)]
+    pub cli_path_declined: bool,
 }
 
 fn default_enable_native_camera_preview() -> bool {
@@ -399,6 +407,10 @@ impl Default for GeneralSettingsStore {
             enable_gpui_app: false,
             cloud_asr: CloudAsrSettings::default(),
             ai_edit: AiEditSettings::default(),
+            default_cursor_style: None,
+            default_cursor_trail_style: None,
+            default_cursor_click_bounce: false,
+            cli_path_declined: false,
         }
     }
 }

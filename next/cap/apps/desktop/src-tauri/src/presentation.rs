@@ -223,7 +223,6 @@ pub fn get_presentation_setup(app: AppHandle) -> Result<PresentationSetup, Strin
             toggle_epoch: 0,
         });
     options.project.timeline = None;
-    options.project.camera.hide = true;
     options.project.clips.clear();
     options.project.annotations.clear();
     if !displays
@@ -488,7 +487,6 @@ pub async fn start_presentation(
             return Err("演示已经启动，请先停止".into());
         }
         options.project.timeline = None;
-        options.project.camera.hide = true;
         options.project.cursor.use_svg = true;
         options.project.clips.clear();
         options.project.annotations.clear();
@@ -694,6 +692,152 @@ mod macos {
         fn CGEventSourceCounterForEventType(state: i32, event: u32) -> u32;
     }
 
+    struct LiveCameraFeed {
+        lock: Arc<cap_recording::feeds::camera::CameraFeedLock>,
+        sender: flume::Sender<cap_recording::NativeCameraFrame>,
+        forwarder: Option<std::thread::JoinHandle<()>>,
+        rx: watch::Receiver<Option<DecodedFrame>>,
+        size: XY<u32>,
+    }
+
+    fn decode_camera_frame(
+        frame: &cap_recording::NativeCameraFrame,
+        scaler: &mut Option<(
+            ffmpeg::format::Pixel,
+            u32,
+            u32,
+            ffmpeg::software::scaling::Context,
+        )>,
+    ) -> Option<DecodedFrame> {
+        let image = frame.sample_buf.image_buf()?;
+        let width = image.width() as u32;
+        let height = image.height() as u32;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let fmt = image.pixel_format();
+        if matches!(fmt, cv::PixelFormat::_420V | cv::PixelFormat::_420F) {
+            return Some(DecodedFrame::new_nv12_with_image_buf(
+                width,
+                height,
+                image.plane_bytes_per_row(0) as u32,
+                image.plane_bytes_per_row(1) as u32,
+                image.retained(),
+            ));
+        }
+        let src = cap_camera_ffmpeg::sample_buf_as_ffmpeg(&frame.sample_buf).ok()?;
+        let needs_new = !matches!(
+            scaler.as_ref(),
+            Some((p, w, h, _)) if *p == src.format() && *w == src.width() && *h == src.height()
+        );
+        if needs_new {
+            let ctx = ffmpeg::software::scaling::Context::get(
+                src.format(),
+                src.width(),
+                src.height(),
+                ffmpeg::format::Pixel::RGBA,
+                width,
+                height,
+                ffmpeg::software::scaling::Flags::BILINEAR,
+            )
+            .ok()?;
+            *scaler = Some((src.format(), src.width(), src.height(), ctx));
+        }
+        let (_, _, _, ctx) = scaler.as_mut()?;
+        let mut rgba_frame = ffmpeg::frame::Video::empty();
+        ctx.run(&src, &mut rgba_frame).ok()?;
+        let stride = rgba_frame.stride(0);
+        let row_bytes = width as usize * 4;
+        let src_data = rgba_frame.data(0);
+        let mut packed = Vec::with_capacity(row_bytes * height as usize);
+        for row in 0..height as usize {
+            let start = row * stride;
+            packed.extend_from_slice(&src_data[start..start + row_bytes]);
+        }
+        Some(DecodedFrame::new_with_arc(Arc::new(packed), width, height))
+    }
+
+    async fn attach_live_camera(
+        app: &AppHandle,
+        source_id: scap_targets::DisplayId,
+    ) -> Option<LiveCameraFeed> {
+        let (camera_feed_actor, selected_camera_id, selected_camera_settings) = {
+            let state = app.state::<crate::ArcLock<crate::App>>();
+            let guard = state.read().await;
+            let settings = guard.selected_camera_id.as_ref().and_then(|id| {
+                crate::recording_settings::RecordingSettingsStore::camera_settings_for(
+                    &guard.handle,
+                    id,
+                )
+            });
+            (
+                guard.camera_feed.clone(),
+                guard.selected_camera_id.clone(),
+                settings,
+            )
+        };
+        selected_camera_id.as_ref()?;
+        let lock = match crate::recording::lock_selected_camera(
+            &camera_feed_actor,
+            selected_camera_id,
+            selected_camera_settings,
+            &cap_recording::sources::screen_capture::ScreenCaptureTarget::Display { id: source_id },
+        )
+        .await
+        {
+            Ok(Some(lock)) => lock,
+            Ok(None) => return None,
+            Err(error) => {
+                tracing::warn!(%error, "Live presentation camera unavailable; continuing without overlay");
+                return None;
+            }
+        };
+        let (cam_tx, cam_rx) = flume::bounded::<cap_recording::NativeCameraFrame>(2);
+        if let Err(error) = lock
+            .ask(cap_recording::feeds::camera::AddNativeSender(
+                cam_tx.clone(),
+            ))
+            .await
+        {
+            tracing::warn!(%error, "Failed to attach camera sender for live presentation");
+            return None;
+        }
+        let mut scaler = None;
+        let first_frame =
+            match tokio::time::timeout(Duration::from_millis(1500), cam_rx.recv_async()).await {
+                Ok(Ok(frame)) => decode_camera_frame(&frame, &mut scaler),
+                _ => None,
+            };
+        let Some(first_decoded) = first_frame else {
+            tracing::warn!("Timed out waiting for initial live presentation camera frame");
+            let _ = lock
+                .ask(cap_recording::feeds::camera::RemoveNativeSender(cam_tx))
+                .await;
+            return None;
+        };
+        let cam_size = XY::new(first_decoded.width(), first_decoded.height());
+        drop(scaler);
+        let (watch_tx, watch_rx) = watch::channel(Some(first_decoded));
+        let forwarder = std::thread::Builder::new()
+            .name("jianku-presentation-camera".into())
+            .spawn(move || {
+                let mut scaler = None;
+                while let Ok(frame) = cam_rx.recv() {
+                    if let Some(decoded) = decode_camera_frame(&frame, &mut scaler) {
+                        watch_tx.send_replace(Some(decoded));
+                    }
+                }
+            })
+            .ok();
+        Some(LiveCameraFeed {
+            lock,
+            sender: cam_tx,
+            forwarder,
+            rx: watch_rx,
+            size: cam_size,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn run(
         app: AppHandle,
@@ -791,7 +935,18 @@ mod macos {
             let key = format!("MacOS|{shape}");
             cursors.insert(key.clone(),serde_json::json!({"imagePath":"live-cursor.png","hotspot":{"x":0.0,"y":0.0},"shape":key}));
         }
-        let meta:StudioRecordingMeta=serde_json::from_value(serde_json::json!({"segments":[{"display":{"path":"live","fps":60}}],"cursors":cursors,"status":{"status":"Complete"}})).map_err(|e| e.to_string())?;
+        let mut live_camera = if !initial.project.camera.hide {
+            attach_live_camera(&app, source.id()).await
+        } else {
+            None
+        };
+        let camera_size = live_camera.as_ref().map(|cam| cam.size);
+        let segment_json = if camera_size.is_some() {
+            serde_json::json!({"display":{"path":"live","fps":60},"camera":{"path":"live-camera","fps":60}})
+        } else {
+            serde_json::json!({"display":{"path":"live","fps":60}})
+        };
+        let meta:StudioRecordingMeta=serde_json::from_value(serde_json::json!({"segments":[segment_json],"cursors":cursors,"status":{"status":"Complete"}})).map_err(|e| e.to_string())?;
         let recording = RecordingMeta {
             platform: None,
             project_path: app.path().app_data_dir().map_err(|e| e.to_string())?,
@@ -803,7 +958,7 @@ mod macos {
         let constants = RenderVideoConstants::new_with_options(
             RenderOptions {
                 screen_size: size,
-                camera_size: None,
+                camera_size,
                 preserve_screen_alpha: false,
             },
             recording,
@@ -927,13 +1082,21 @@ mod macos {
                 events
                     .clicks
                     .retain(|event| event.time_ms >= now_ms - 2000.0);
+                let show_camera = live_camera.is_some() && !current.project.camera.hide;
+                let camera_frame = if show_camera {
+                    live_camera
+                        .as_mut()
+                        .and_then(|cam| cam.rx.borrow_and_update().clone())
+                } else {
+                    None
+                };
                 let frames = DecodedSegmentFrames {
                     screen_size: size,
                     screen_frame: Some(captured),
-                    camera_frame: None,
+                    camera_frame,
                     segment_time: (now_ms / 1000.0) as f32,
                     recording_time: (now_ms / 1000.0) as f32,
-                    segment_has_camera: false,
+                    segment_has_camera: show_camera,
                 };
                 let id = shape
                     .filter(|shape| shapes.iter().any(|name| shape == &format!("MacOS|{name}")))
@@ -1020,6 +1183,16 @@ mod macos {
         }
         .await;
         let _ = capturer.stop().await;
+        if let Some(mut cam) = live_camera.take() {
+            let _ = cam
+                .lock
+                .ask(cap_recording::feeds::camera::RemoveNativeSender(cam.sender))
+                .await;
+            drop(cam.lock);
+            if let Some(handle) = cam.forwarder.take() {
+                let _ = tokio::task::spawn_blocking(move || handle.join()).await;
+            }
+        }
         if let Some(sender) = ready {
             let _ = sender.send(result.clone());
         }

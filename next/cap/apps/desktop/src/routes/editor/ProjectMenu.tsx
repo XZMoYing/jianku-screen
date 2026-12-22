@@ -1,7 +1,8 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { createEventListener } from "@solid-primitives/event-listener";
-import { ask, save } from "@tauri-apps/plugin-dialog";
+import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { type as ostype } from "@tauri-apps/plugin-os";
 import { createResource, createSignal, For, Show } from "solid-js";
 import toast from "solid-toast";
 import { t as localize } from "~/utils/i18n";
@@ -10,7 +11,6 @@ import { commands } from "~/utils/tauri";
 import { isModalDialog, useEditorContext } from "./context";
 import { registerEditorResource } from "./editor-fallback-diagnostics";
 import { savePortableCopy } from "./project-copy";
-import { collectExternalProjectAssets } from "./project-copy-assets";
 import { EditorButton, MenuItem, MenuItemList, PopperContent } from "./ui";
 
 export function ProjectMenu(props: {
@@ -25,8 +25,8 @@ export function ProjectMenu(props: {
 		editorState,
 		setEditorState,
 		exportState,
-		project,
 	} = useEditorContext();
+	const isMacOS = ostype() === "macos";
 	const [busy, setBusy] = createSignal(false);
 	const [recent, { refetch }] = createResource(() =>
 		commands.listLocalProjects().catch((error: unknown) => {
@@ -76,25 +76,6 @@ export function ProjectMenu(props: {
 		});
 	const copy = () =>
 		action(async () => {
-			const externalAssets = collectExternalProjectAssets(project);
-			if (externalAssets.length > 0) {
-				const confirmed = await ask(
-					localize(
-						"便携副本将复制工程引用的外部素材（共 {count} 个文件）：\n{paths}\n请确认其中没有敏感文件，再继续保存。",
-						{
-							count: externalAssets.length,
-							paths: externalAssets.slice(0, 6).join("\n"),
-						},
-					),
-					{
-						cancelLabel: localize("取消"),
-						kind: "warning",
-						okLabel: localize("继续保存"),
-						title: localize("包含外部素材"),
-					},
-				);
-				if (!confirmed) return;
-			}
 			await savePortableCopy({
 				flush: props.flush,
 				pickDestination: () =>
@@ -146,14 +127,18 @@ export function ProjectMenu(props: {
 							onSelect={() => void pick()}
 						>
 							{localize("打开工程…")}{" "}
-							<span class="ml-auto text-xs text-ed-text-3">⌘/Ctrl O</span>
+							<span class="ml-auto text-xs text-ed-text-3">
+								{isMacOS ? "⌘O" : "Ctrl+O"}
+							</span>
 						</MenuItem>
 						<MenuItem<typeof DropdownMenu.Item>
 							as={DropdownMenu.Item}
 							onSelect={() => void saveCurrent()}
 						>
 							{localize("保存当前工程")}{" "}
-							<span class="ml-auto text-xs text-ed-text-3">⌘/Ctrl S</span>
+							<span class="ml-auto text-xs text-ed-text-3">
+								{isMacOS ? "⌘S" : "Ctrl+S"}
+							</span>
 						</MenuItem>
 						<MenuItem<typeof DropdownMenu.Item>
 							as={DropdownMenu.Item}

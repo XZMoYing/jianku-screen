@@ -1,3 +1,4 @@
+import { createStore, produce } from "solid-js/store";
 import { describe, expect, it } from "vitest";
 import type { TimelineConfiguration } from "~/utils/tauri";
 import {
@@ -88,13 +89,14 @@ describe("timeline clipboard", () => {
 			type: "text",
 			indices: [0],
 		});
-		expect(copied).not.toBeNull();
-		const pasted = pasteTimelineElements(timeline, copied!, 2, 20);
-		expect(pasted).not.toBeNull();
-		expect(pasted!.type).toBe("text");
-		expect(pasted!.indices).toHaveLength(1);
+		if (!copied) throw new Error("copy failed");
+		const pasted = pasteTimelineElements(timeline, copied, 2, 20);
+		if (!pasted) throw new Error("paste failed");
+		expect(pasted.type).toBe("text");
+		expect(pasted.indices).toHaveLength(1);
 		expect(timeline.textSegments).toHaveLength(3);
-		const created = timeline.textSegments![pasted!.indices[0]];
+		if (!timeline.textSegments) throw new Error("missing text");
+		const created = timeline.textSegments[pasted.indices[0]];
 		expect(created.start).toBeCloseTo(2);
 		expect(created.end).toBeCloseTo(4);
 		expect(created.track).toBe(1);
@@ -107,10 +109,11 @@ describe("timeline clipboard", () => {
 			type: "zoom",
 			indices: [0],
 		});
-		const pasted = pasteTimelineElements(timeline, copied!, 1.5, 20);
-		expect(pasted).not.toBeNull();
+		if (!copied) throw new Error("copy failed");
+		const pasted = pasteTimelineElements(timeline, copied, 1.5, 20);
+		if (!pasted) throw new Error("paste failed");
 		expect(timeline.zoomSegments).toHaveLength(3);
-		const created = timeline.zoomSegments[pasted!.indices[0]];
+		const created = timeline.zoomSegments[pasted.indices[0]];
 		expect(created.start).toBeCloseTo(3);
 		expect(created.end).toBeCloseTo(5);
 		expect(created.amount).toBe(2.2);
@@ -122,14 +125,15 @@ describe("timeline clipboard", () => {
 			type: "text",
 			indices: [0],
 		});
-		expect(attrs).not.toBeNull();
 
-		const result = pasteTimelineAttributes(timeline, attrs!, {
+		if (!attrs) throw new Error("attribute copy failed");
+		const result = pasteTimelineAttributes(timeline, attrs, {
 			type: "text",
 			indices: [1],
 		});
 		expect(result.appliedCount).toBe(1);
-		const target = timeline.textSegments![1];
+		const target = timeline.textSegments?.[1];
+		if (!target) throw new Error("missing target");
 		expect(target.content).toBe("标题 B");
 		expect(target.start).toBe(5);
 		expect(target.end).toBe(8);
@@ -144,12 +148,14 @@ describe("timeline clipboard", () => {
 			type: "mask",
 			indices: [0],
 		});
-		const result = pasteTimelineAttributes(timeline, attrs!, {
+		if (!attrs) throw new Error("attribute copy failed");
+		const result = pasteTimelineAttributes(timeline, attrs, {
 			type: "mask",
 			indices: [1],
 		});
 		expect(result.appliedCount).toBe(1);
-		const target = timeline.maskSegments![1];
+		const target = timeline.maskSegments?.[1];
+		if (!target) throw new Error("missing target");
 		expect(target.start).toBe(10);
 		expect(target.end).toBe(16);
 		expect(target.maskType).toBe("sensitive");
@@ -164,11 +170,43 @@ describe("timeline clipboard", () => {
 			type: "text",
 			indices: [0],
 		});
-		const result = pasteTimelineAttributes(timeline, attrs!, {
+		if (!attrs) throw new Error("attribute copy failed");
+		const result = pasteTimelineAttributes(timeline, attrs, {
 			type: "mask",
 			indices: [0],
 		});
 		expect(result.appliedCount).toBe(0);
 		expect(result.mismatch).toEqual({ from: "text", to: "mask" });
 	});
+});
+
+it("copies nested store values and selects the sorted paste in a draft", () => {
+	const [timeline, setTimeline] = createStore(makeTimeline());
+	const selection = { type: "mask", indices: [0] };
+	const elements = copyTimelineElements(timeline, selection);
+	const attrs = copyTimelineAttributes(timeline, selection);
+	expect(attrs?.attributes.center).toEqual({ x: 0.4, y: 0.5 });
+	if (!elements) throw new Error("copy failed");
+	setTimeline(
+		produce((draft) => {
+			const paste = pasteTimelineElements(draft, elements, 6, 20);
+			expect(paste?.indices).toEqual([1]);
+		}),
+	);
+	expect(timeline.maskSegments?.[1].start).toBe(6);
+	expect(timeline.maskSegments?.[1].center).not.toBe(
+		timeline.maskSegments?.[0].center,
+	);
+});
+it("finds a free lane even when the first 32 are occupied", () => {
+	const timeline = makeTimeline();
+	timeline.textSegments = Array.from({ length: 32 }, (_, track) => ({
+		track,
+		start: 1,
+		end: 3,
+	}));
+	const copy = copyTimelineElements(timeline, { type: "text", indices: [0] });
+	if (!copy) throw new Error("copy failed");
+	const pasted = pasteTimelineElements(timeline, copy, 1, 20);
+	expect(timeline.textSegments[pasted?.indices[0] ?? -1]?.track).toBe(32);
 });

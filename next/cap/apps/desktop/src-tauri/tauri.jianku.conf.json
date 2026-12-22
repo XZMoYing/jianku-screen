@@ -3,7 +3,7 @@
 	"productName": "Jianku Screen Next",
 	"mainBinaryName": "Jianku Screen Next",
 	"identifier": "com.jianku.screen.next",
-	"version": "0.2.0-alpha.125",
+	"version": "0.2.0-alpha.127",
 	"build": {
 		"beforeBuildCommand": "bun run build"
 	},
@@ -39,11 +39,15 @@
 			"../../../licenses/material-color-utilities-LICENSE.txt": "licenses/material-color-utilities-LICENSE.txt",
 			"../../../licenses/dogsc-LICENSE.txt": "licenses/dogsc-LICENSE.txt",
 			"../../../licenses/scrcpy-LICENSE.txt": "licenses/scrcpy-LICENSE.txt",
-			"../../../licenses/SDL-LICENSE.txt": "licenses/SDL-LICENSE.txt"
+			"../../../licenses/SDL-LICENSE.txt": "licenses/SDL-LICENSE.txt",
+			"../../../licenses/shouzhuo-cursor-LICENSE.txt": "licenses/shouzhuo-cursor-LICENSE.txt",
+			"../../../licenses/shouzhuo-sfx-LICENSE.txt": "licenses/shouzhuo-sfx-LICENSE.txt",
+			"../../../licenses/fluid-cursor-LICENSE.txt": "licenses/fluid-cursor-LICENSE.txt",
+			"assets/welcome/*": "assets/welcome/"
 		},
 		"macOS": {
 			"bundleName": "简库镜传 Next",
-			"bundleVersion": "2026.125.0",
+			"bundleVersion": "2026.127.0",
 			"entitlements": "Entitlements.plist"
 		},
 		"externalBin": [

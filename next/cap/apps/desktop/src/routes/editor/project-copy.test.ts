@@ -79,3 +79,11 @@ describe("portable project save boundary", () => {
 		expect(options.onSaved).toHaveBeenCalledWith("/copies/demo.cap");
 	});
 });
+
+it("does not announce or open a copy after native asset confirmation is declined", async () => {
+	const options = fixture();
+	options.copy.mockRejectedValue("PORTABLE_COPY_CANCELLED");
+	expect(await savePortableCopy(options)).toBeNull();
+	expect(options.onSaved).not.toHaveBeenCalled();
+	expect(options.open).not.toHaveBeenCalled();
+});

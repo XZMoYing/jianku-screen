@@ -20,14 +20,14 @@ fn default_library_dir() -> Result<PathBuf, String> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RecordingRow {
-    path: PathBuf,
-    name: String,
-    recording_type: &'static str,
-    output_path: PathBuf,
-    output_exists: bool,
+pub struct RecordingRow {
+    pub path: PathBuf,
+    pub name: String,
+    pub recording_type: &'static str,
+    pub output_path: PathBuf,
+    pub output_exists: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    sharing_link: Option<String>,
+    pub sharing_link: Option<String>,
 }
 
 fn recording_type(meta: &RecordingMeta) -> &'static str {
@@ -74,6 +74,11 @@ fn collect_rows(dir: &Path) -> Result<Vec<RecordingRow>, String> {
             }
         })
         .collect())
+}
+
+pub fn collect_rows_default() -> Result<Vec<RecordingRow>, String> {
+    let dir = default_library_dir()?;
+    collect_rows(&dir)
 }
 
 pub fn list(dir: Option<PathBuf>, format: OutputFormat) -> Result<(), String> {

@@ -1,0 +1,274 @@
+name: Release (Windows & macOS, x64 & ARM64)
+
+on:
+  push:
+    tags:
+      - "next-v*-release"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to create/update (e.g. next-v0.2.0-alpha.127-release)"
+        required: false
+        type: string
+        default: ""
+      publish_release:
+        description: "Publish artifacts as a GitHub pre-release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jianku-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: next/cap
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            os: windows
+            arch: x64
+          - label: windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            os: windows
+            arch: arm64
+          - label: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            os: macos
+            arch: arm64
+          - label: macos-x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            os: macos
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RUST_TARGET_TRIPLE: ${{ matrix.target }}
+      VITE_SERVER_URL: http://127.0.0.1:9
+      CAP_GPUI_DEV: "0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust 1.88.0
+        uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Verify Rust toolchain
+        shell: bash
+        run: |
+          rustc -Vv
+          cargo -V
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          prefix-key: jianku-release-${{ matrix.label }}
+          shared-key: ${{ matrix.target }}
+          cache-bin: "false"
+          cache-on-failure: true
+          workspaces: "next/cap -> target"
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Bun 1.4.0
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/bun-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-1.4.0-${{ hashFiles('next/cap/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-1.4.0-
+
+      - name: Install macOS Android capture build tools
+        if: matrix.os == 'macos'
+        shell: bash
+        run: brew install meson ninja pkg-config sdl3
+
+      - name: Verify required welcome and branding assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in \
+            apps/desktop/src-tauri/assets/welcome/welcome-film-60s.mp4 \
+            apps/desktop/src-tauri/assets/welcome/welcome-audio-93s.m4a \
+            apps/desktop/src-tauri/assets/jianku-nsis-header.bmp \
+            apps/desktop/src-tauri/assets/jianku-nsis-sidebar.bmp \
+            apps/desktop/src-tauri/icons/jianku/icon.ico \
+            apps/desktop/src-tauri/icons/jianku/icon.icns; do
+            test -f "$f" || { echo "Missing required bundle asset: $f"; exit 1; }
+          done
+          echo "All required assets present."
+
+      - name: Setup JS and native dependencies
+        if: matrix.os == 'windows'
+        shell: pwsh
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
+        run: |
+          $ErrorActionPreference = "Stop"
+          node scripts/jianku.mjs setup
+
+      - name: Setup JS and native dependencies (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
+        run: |
+          set -euo pipefail
+          node scripts/jianku.mjs setup
+
+      - name: Build Windows NSIS installer (unsigned trial)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          node scripts/jianku.mjs release --target ${{ matrix.target }}
+
+      - name: Verify & stage Windows NSIS artifact
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $conf = Get-Content "apps/desktop/src-tauri/tauri.jianku.conf.json" -Raw | ConvertFrom-Json
+          $version = $conf.version
+          $bundleDir = "target/${{ matrix.target }}/release/bundle/nsis"
+          $installers = Get-ChildItem -Path $bundleDir -Filter "*.exe"
+          if (-not $installers) {
+            throw "No NSIS .exe installer produced in $bundleDir"
+          }
+          $requiredDlls = @(
+            "dxcompiler.dll",
+            "dxil.dll",
+            "onnxruntime.dll",
+            "onnxruntime_providers_shared.dll"
+          )
+          $outDir = "target/release-assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $installer = $installers[0]
+          Write-Host "Inspecting $($installer.FullName) ($([Math]::Round($installer.Length / 1MB, 1)) MB)"
+          $listing = 7z l $installer.FullName | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            throw "7z failed to inspect $($installer.FullName)"
+          }
+          foreach ($dll in $requiredDlls) {
+            if ($listing -notmatch [regex]::Escape($dll)) {
+              throw "Installer '$($installer.Name)' is missing required DLL '$dll'."
+            }
+          }
+          $dest = Join-Path $outDir "Jianku-Screen-Next-$version-windows-${{ matrix.arch }}-setup.exe"
+          Copy-Item -Path $installer.FullName -Destination $dest -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $dest).Hash.ToLower()
+          "$hash  $(Split-Path $dest -Leaf)" | Set-Content -Path "$dest.sha256" -Encoding ascii
+          Write-Host "Staged $dest ($hash)"
+
+      - name: Build macOS app and DMG (ad-hoc trial)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/jianku.mjs release --target ${{ matrix.target }}
+          node scripts/jianku.mjs dmg release --target ${{ matrix.target }}
+          VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("apps/desktop/src-tauri/tauri.jianku.conf.json","utf8")).version)')"
+          SRC="target/${{ matrix.target }}/release/bundle/dmg/Jianku-Screen-Next-${VERSION}-${{ matrix.arch }}.dmg"
+          OUT_DIR="target/release-assets"
+          mkdir -p "$OUT_DIR"
+          DEST="$OUT_DIR/Jianku-Screen-Next-${VERSION}-macos-${{ matrix.arch }}.dmg"
+          cp "$SRC" "$DEST"
+          HASH="$(shasum -a 256 "$DEST" | awk '{print $1}')"
+          echo "${HASH}  $(basename "$DEST")" > "$DEST.sha256"
+          ls -lh "$OUT_DIR"
+
+      - name: Upload built asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: asset-${{ matrix.label }}
+          path: next/cap/target/release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Pre-release
+    needs: build
+    if: always() && (github.event_name == 'push' || inputs.publish_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: asset-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify at least one asset exists and compute checksums
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          count=$(find release-assets -type f \( -name '*.exe' -o -name '*.dmg' \) | wc -l)
+          if [ "$count" -eq 0 ]; then
+            echo "No release installers were built."
+            exit 1
+          fi
+          (cd release-assets && rm -f SHA256SUMS.txt && sha256sum *.exe *.dmg 2>/dev/null > SHA256SUMS.txt || true)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Resolve release tag & publish
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("next/cap/apps/desktop/src-tauri/tauri.jianku.conf.json","utf8")).version)')"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="next-v${VERSION}-release"
+          fi
+          NOTES="## 简库镜传 Next ${VERSION}（试用版 / Pre-release）\n\n- Windows 安装包（NSIS \`.exe\`）：未签名试用版，首次安装可能出现 SmartScreen 提示，点击「仍要运行」即可。\n- macOS 安装包（\`.dmg\`）：ad-hoc 临时签名试用版（未经 Apple 公证），首次打开若提示无法验证，可在「系统设置 → 隐私与安全性」中选择「仍要打开」或执行 \`xattr -cr \"/Applications/Jianku Screen Next.app\"\`。\n- 校验文件：\`SHA256SUMS.txt\`。\n- 当前仅基于 \`rewrite/cap-foundation\` 源码构建，Windows/Intel 尚未经实机人工验收。"
+          printf "%b\n" "$NOTES" > release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md --prerelease
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "简库镜传 Next ${VERSION} (试用版)" \
+              --notes-file release-notes.md \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi

@@ -49,9 +49,23 @@ pub fn text(app: &AppHandle, text: &str) -> String {
 
 pub fn refresh(app: &AppHandle) {
     crate::tray::refresh_tray_menu_for_app(app);
-    for (label, window) in app.webview_windows() {
-        if let Ok(id) = label.parse::<crate::windows::CapWindowId>() {
-            let _ = window.set_title(&text(app, &id.title()));
-        }
+    let titles: Vec<(tauri::WebviewWindow, String)> = app
+        .webview_windows()
+        .into_iter()
+        .filter_map(|(label, window)| {
+            if !window.is_visible().unwrap_or(false) {
+                return None;
+            }
+            let id = label.parse::<crate::windows::CapWindowId>().ok()?;
+            Some((window, text(app, &id.title())))
+        })
+        .collect();
+    if titles.is_empty() {
+        return;
     }
+    let _ = app.run_on_main_thread(move || {
+        for (window, title) in titles {
+            let _ = window.set_title(&title);
+        }
+    });
 }

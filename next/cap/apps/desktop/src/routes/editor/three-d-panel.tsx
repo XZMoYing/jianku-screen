@@ -24,7 +24,8 @@ import IconLucideArrowRight from "~icons/lucide/arrow-right";
 import IconLucideFlipHorizontal2 from "~icons/lucide/flip-horizontal-2";
 import IconLucideFlipVertical2 from "~icons/lucide/flip-vertical-2";
 import { FPS, useEditorContext } from "./context";
-import { type MotionCurveOption, MotionCurvePicker } from "./MotionCurvePicker";
+import { MotionCurvePicker } from "./MotionCurvePicker";
+import { cameraCurveOption } from "./motion-curves";
 import {
 	ANGLE_PRESETS,
 	anglePresetMotion,
@@ -70,42 +71,9 @@ export const camera3DShotSummary = (segment: Camera3DSegment) =>
 		}),
 	});
 
-const CAMERA3D_CURVE_PATHS: Record<string, string> = {
-	natural: "M 6 28 C 14 28, 18 5, 29 5 C 34 5, 37 7, 42 6",
-	linear: "M 6 28 L 42 6",
-	smooth: "M 6 28 C 27 28, 21 6, 42 6",
-	easeIn: "M 6 28 C 16 28, 28 20, 42 6",
-	quadIn: "M 6 28 C 20 28, 30 22, 42 6",
-	cubicIn: "M 6 28 C 26 28, 34 26, 42 6",
-	easeOut: "M 6 28 C 18 14, 30 6, 42 6",
-	quadOut: "M 6 28 C 16 12, 28 6, 42 6",
-	cubicOut: "M 6 28 C 12 8, 22 6, 42 6",
-	easeInOut: "M 6 28 C 18 28, 28 6, 42 6",
-	quadInOut: "M 6 28 C 22 28, 26 6, 42 6",
-	backOut: "M 6 28 C 11 4, 24 2, 42 6",
-};
-
-const CAMERA3D_CURVE_LABELS: Record<string, string> = {
-	natural: "默认弹簧",
-	linear: "线性",
-	smooth: "三次方缓动",
-	easeIn: "缓入",
-	quadIn: "二次方缓入",
-	cubicIn: "三次方缓入",
-	easeOut: "缓出",
-	quadOut: "二次方缓出",
-	cubicOut: "三次方缓出",
-	easeInOut: "缓动",
-	quadInOut: "二次方缓动",
-	backOut: "回弹离开",
-};
-
-const CAMERA3D_CURVE_OPTIONS: ReadonlyArray<MotionCurveOption<string>> =
-	MOTION_EASINGS.map((easing) => ({
-		id: easing.id,
-		label: CAMERA3D_CURVE_LABELS[easing.id] ?? easing.label,
-		svgPath: CAMERA3D_CURVE_PATHS[easing.id] ?? "M 6 28 L 42 6",
-	}));
+const CAMERA3D_CURVE_OPTIONS = MOTION_EASINGS.map(({ id }) =>
+	cameraCurveOption(id),
+);
 
 const LOOK_TILE_HEIGHT = 62;
 const POSE_CARD_HEIGHT = 104;
@@ -1007,7 +975,7 @@ export function Camera3DShotPanel(props: {
 
 			<DrillSection
 				name={localize("Timing & advanced")}
-				summary={`${localize(motionEasing().label)} · ${localize("视角")} ${Math.round(selectedPose().fov)}°`}
+				summary={`${localize(cameraCurveOption(motionEasing().id).label)} · ${localize("视角")} ${Math.round(selectedPose().fov)}°`}
 				open={advancedOpen()}
 				onOpenChange={setAdvancedOpen}
 			>

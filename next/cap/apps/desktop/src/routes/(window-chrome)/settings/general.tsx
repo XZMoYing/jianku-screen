@@ -17,6 +17,7 @@ import {
 } from "~/utils/i18n";
 import "@total-typescript/ts-reset/filter-boolean";
 import { Collapsible } from "@kobalte/core/collapsible";
+import { emit } from "@tauri-apps/api/event";
 import { Menu, MenuItem } from "@tauri-apps/api/menu";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { cx } from "cva";
@@ -54,6 +55,10 @@ import {
 	type UpdateChannel,
 	type WindowExclusion,
 } from "~/utils/tauri";
+import {
+	requestWelcomeReplay,
+	WELCOME_REPLAY_EVENT,
+} from "~/utils/welcome-film";
 import IconLucideAlertTriangle from "~icons/lucide/alert-triangle";
 import IconLucidePlus from "~icons/lucide/plus";
 import IconLucideX from "~icons/lucide/x";
@@ -481,6 +486,39 @@ function Inner(props: {
 									handleChange("enableNotifications", value);
 								}}
 							/>
+							<SettingItem
+								label={localize("首启欢迎短片与向导")}
+								description={localize(
+									"重播首次启动的欢迎短片，或直接重新打开分步设置向导。",
+								)}
+							>
+								<div class="flex items-center gap-2">
+									<Button
+										size="sm"
+										variant="gray"
+										onClick={async () => {
+											await commands.showWindow("Onboarding").catch((e) => {
+												toast.error(String(e));
+											});
+										}}
+									>
+										{localize("重新打开向导")}
+									</Button>
+									<Button
+										size="sm"
+										variant="gray"
+										onClick={async () => {
+											requestWelcomeReplay();
+											await emit(WELCOME_REPLAY_EVENT).catch(() => undefined);
+											await commands.showWindow("Onboarding").catch((e) => {
+												toast.error(String(e));
+											});
+										}}
+									>
+										{localize("重播欢迎短片")}
+									</Button>
+								</div>
+							</SettingItem>
 						</SectionRows>
 					</Section>
 				)}

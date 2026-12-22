@@ -1,3 +1,4 @@
+pub mod ai_actions;
 mod animated_gradient;
 mod append_publication;
 mod bookmarks;
@@ -13,6 +14,7 @@ mod overlay_attachment;
 mod portable;
 mod shapes;
 
+pub use ai_actions::*;
 pub use animated_gradient::*;
 pub use append_publication::{ProjectAppendSnapshot, recover_interrupted_project_append};
 pub use bookmarks::*;

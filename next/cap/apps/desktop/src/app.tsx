@@ -192,7 +192,8 @@ function Inner() {
 								location.pathname === "/" ||
 								location.pathname === "/camera" ||
 								location.pathname === "/target-select-overlay" ||
-								location.pathname === "/window-capture-occluder"
+								location.pathname === "/window-capture-occluder" ||
+								location.pathname.startsWith("/settings")
 							) {
 								return;
 							}

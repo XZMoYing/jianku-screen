@@ -8,7 +8,11 @@ export async function savePortableCopy(options: {
 	const destination = await options.pickDestination();
 	if (!destination) return null;
 	await options.flush();
-	const path = await options.copy(destination);
+	const path = await options.copy(destination).catch((error: unknown) => {
+		if (error === "PORTABLE_COPY_CANCELLED") return null;
+		throw error;
+	});
+	if (path === null) return null;
 	options.onSaved(path);
 	await options.open(path);
 	return path;

@@ -1,0 +1,20 @@
+{
+	"bundle": {
+		"windows": {
+			"nsis": {
+				"headerImage": "assets/jianku-nsis-header.bmp",
+				"sidebarImage": "assets/jianku-nsis-sidebar.bmp",
+				"installerIcon": "icons/jianku/icon.ico",
+				"languages": ["SimpChinese", "English"],
+				"displayLanguageSelector": true,
+				"installMode": "currentUser"
+			},
+			"wix": {
+				"upgradeCode": "5081223e-fbd1-43ae-8fa8-1e1efd4eb1cf",
+				"bannerPath": "assets/jianku-wix-banner.bmp",
+				"dialogImagePath": "assets/jianku-wix-dialog.bmp",
+				"language": ["zh-CN", "en-US"]
+			}
+		}
+	}
+}

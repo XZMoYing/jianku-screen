@@ -20,19 +20,28 @@ import { type AudioPickerMode, createAudioImportGuard } from "./audio-import";
 import { useEditorContext } from "./context";
 import { EditorButton } from "./ui";
 
-const previewUrls = import.meta.glob<string>("../../assets/music/*.mp3", {
+const musicPreviewUrls = import.meta.glob<string>("../../assets/music/*.mp3", {
 	eager: true,
 	query: "?url",
 	import: "default",
 });
 
-const previewUrlById = new Map<string, string>(
-	Object.entries(previewUrls).map(([path, url]) => {
+const sfxPreviewUrls = import.meta.glob<string>("../../assets/sfx/*.wav", {
+	eager: true,
+	query: "?url",
+	import: "default",
+});
+
+const previewUrlById = new Map<string, string>([
+	...Object.entries(musicPreviewUrls).map(([path, url]): [string, string] => {
 		const file = path.split("/").pop() ?? "";
-		const id = file.replace(/\.mp3$/, "");
-		return [id, url];
+		return [file.replace(/\.mp3$/, ""), url];
 	}),
-);
+	...Object.entries(sfxPreviewUrls).map(([path, url]): [string, string] => {
+		const file = path.split("/").pop() ?? "";
+		return [file.replace(/\.wav$/, ""), url];
+	}),
+]);
 
 const makeLibraryResource = () =>
 	createResource(() => commands.listAudioLibrary());
@@ -86,6 +95,10 @@ export function AudioLibraryPanel(props: {
 	const [selectedCategory, setSelectedCategory] = createSignal<string | null>(
 		null,
 	);
+	const [sfxPreset, setSfxPreset] = createSignal<
+		"narration" | "demo" | "minimal"
+	>("narration");
+	const [generatingSfx, setGeneratingSfx] = createSignal(false);
 
 	const isReplace = () => props.mode.type === "replace";
 	const imports = createAudioImportGuard(
@@ -211,6 +224,31 @@ export function AudioLibraryPanel(props: {
 		}
 	};
 
+	const generateAutoSfx = async () => {
+		if (generatingSfx() || busyId() !== null || uploading()) return;
+		const request = beginImport();
+		if (!request) return;
+		setGeneratingSfx(true);
+		try {
+			const result = await commands.generateProjectSfx(sfxPreset());
+			if (!acceptsImport(request)) return;
+			commit(request, result.track);
+			toast.success(
+				localize("已生成 {count} 条同步音效并加入时间线", {
+					count: result.cueCount,
+				}),
+			);
+			if (result.warnings.length > 0) {
+				toast(result.warnings[0]);
+			}
+		} catch (error) {
+			if (!acceptsImport(request)) return;
+			toast.error(error instanceof Error ? error.message : String(error));
+		} finally {
+			if (imports.finish(request)) setGeneratingSfx(false);
+		}
+	};
+
 	const uploadTrack = async () => {
 		const request = beginImport();
 		if (!request) return;
@@ -245,8 +283,47 @@ export function AudioLibraryPanel(props: {
 			<p class="text-xs leading-4 text-ed-text-3">
 				{isReplace()
 					? localize("为此片段更换音轨")
-					: localize("为视频添加音频、音乐或其他声音")}
+					: localize("为视频添加音乐、动效单音或一键生成同步音效轨")}
 			</p>
+
+			<Show when={!isReplace()}>
+				<div class="jk-ed-card flex flex-col gap-2 p-2.5">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-xs font-medium text-ed-text-1">
+							{localize("智能同步音效")}
+						</span>
+						<span class="text-[10px] text-ed-text-3">
+							{localize("Click / Type / Select / Whoosh")}
+						</span>
+					</div>
+					<div class="flex gap-1">
+						{(
+							[
+								{ id: "narration", label: "人声讲解" },
+								{ id: "demo", label: "纯演示" },
+								{ id: "minimal", label: "极简" },
+							] as const
+						).map((preset) => (
+							<button
+								type="button"
+								aria-pressed={sfxPreset() === preset.id}
+								onClick={() => setSfxPreset(preset.id)}
+								class="jk-ed-tile flex-1 h-6 text-[11px]"
+							>
+								{localize(preset.label)}
+							</button>
+						))}
+					</div>
+					<EditorButton
+						disabled={generatingSfx() || busyId() !== null || uploading()}
+						onClick={() => void generateAutoSfx()}
+					>
+						{generatingSfx()
+							? localize("正在合成音效轨…")
+							: localize("根据操作一键生成音效轨")}
+					</EditorButton>
+				</div>
+			</Show>
 
 			<Show when={categories().length > 0}>
 				<div class="flex flex-wrap gap-1.5 items-center">
@@ -258,13 +335,10 @@ export function AudioLibraryPanel(props: {
 								onClick={() => setSelectedCategory(category)}
 								class="jk-ed-tile h-7 px-2.5 text-xs"
 							>
-								{category}
+								{localize(category)}
 							</button>
 						)}
 					</For>
-					<span class="text-[11px] text-ed-text-3">
-						{localize("More categories coming soon")}
-					</span>
 				</div>
 			</Show>
 

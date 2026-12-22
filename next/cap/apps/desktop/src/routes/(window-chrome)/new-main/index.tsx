@@ -3048,14 +3048,16 @@ function Page() {
 								viewBox="0 0 24 24"
 								fill="none"
 								stroke="currentColor"
-								stroke-width="2"
+								stroke-width="1.85"
 								stroke-linecap="round"
 								stroke-linejoin="round"
-								class="size-4"
+								class="size-4.5"
 								aria-hidden="true"
 							>
-								<rect x="3" y="4" width="12" height="10" rx="2.5" />
-								<rect x="9" y="10" width="12" height="10" rx="2.5" />
+								<g transform="translate(12 12) scale(1.22) translate(-12 -12)">
+									<path d="M10.1 14.8H6.6c-1.2 0-1.8-.8-1.8-2V8.3c0-1.4 1-2 2.4-1.8l6.3.8c1.1.2 1.6 1 1.6 2.1 0 .9-.6 1.4-1.6 1.6-1.4.3-2.3.8-2.4 2.1" />
+									<path d="M11.1 12.6v2.8c0 1.1.8 1.8 1.9 1.9l4.6.4c1 .1 1.7-.6 1.7-1.7v-3.3c0-1.1-.8-1.6-1.9-1.4l-4.5.9" />
+								</g>
 							</svg>
 						</span>
 						<span data-tauri-drag-region>{localize("简库镜传 Next")}</span>
@@ -3216,8 +3218,8 @@ function Page() {
 						style={captureStyle()}
 						cameraEnabled={
 							!!rawOptions.cameraID &&
-							recordSource() === "desktop" &&
-							workspaceMode() === "recording"
+							(recordSource() === "desktop" ||
+								workspaceMode() === "presentation")
 						}
 					/>
 				}
@@ -3247,6 +3249,7 @@ function Page() {
 										styleBusy()
 									}
 									captureStyle={captureStyle()}
+									cameraEnabled={!!rawOptions.cameraID}
 									onStatus={setPresentationStatus}
 									onBusy={setPresentationBusy}
 								/>

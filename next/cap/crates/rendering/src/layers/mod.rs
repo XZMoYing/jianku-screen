@@ -8,6 +8,7 @@ mod click_ripple;
 mod color_grade;
 mod cursor;
 mod display;
+mod fluid_cursor;
 mod frame;
 mod image;
 mod inset;

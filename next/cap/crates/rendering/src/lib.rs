@@ -2532,6 +2532,7 @@ pub struct ProjectUniforms {
     /// their edges); the cursor and click-ripple layers scale by it.
     pub cursor_clip_visibility: f32,
     pub click_ripples: Vec<ClickRipple>,
+    pub smoothed_cursor_trail: Vec<(XY<f64>, f64)>,
     pub project: ProjectConfiguration,
     pub zoom: InterpolatedZoom,
     pub scene: InterpolatedScene,
@@ -2559,6 +2560,45 @@ pub struct ProjectUniforms {
 
 fn cursor_time_for_interpolation(time: f32, stop_time: Option<f32>) -> f32 {
     stop_time.map_or(time, |stop_time| time.min(stop_time))
+}
+
+fn collect_smoothed_cursor_trail(
+    project: &ProjectConfiguration,
+    now_sec: f32,
+    cursor_interp_fn: &dyn Fn(f32) -> Option<InterpolatedCursorPosition>,
+) -> Vec<(XY<f64>, f64)> {
+    let trail_cfg = project.cursor.trail.as_ref();
+    let trail_enabled = trail_cfg.is_some_and(|c| c.enabled);
+    if project.cursor.hide || !trail_enabled {
+        return Vec::new();
+    }
+    let duration_ms = trail_cfg
+        .map(|c| c.duration_ms.clamp(60.0, 600.0) as f64)
+        .unwrap_or(175.0);
+    let window_ms = if trail_cfg.is_some_and(|c| c.physics_motion_blur) {
+        (duration_ms * 0.35).max(32.0)
+    } else {
+        duration_ms
+    };
+    let window_sec = (window_ms / 1000.0) as f32;
+    let steps = 31usize;
+    let mut out = Vec::with_capacity(steps + 1);
+    let mut prev_t = f32::INFINITY;
+    for i in 0..=steps {
+        let frac = i as f32 / steps as f32;
+        let t = (now_sec - frac * window_sec).max(0.0);
+        if t >= prev_t - 1e-5 {
+            break;
+        }
+        prev_t = t;
+        if let Some(pos) = cursor_interp_fn(t) {
+            out.push((pos.position.coord, f64::from(t) * 1000.0));
+        }
+        if t <= 0.0 {
+            break;
+        }
+    }
+    out
 }
 
 fn collect_click_ripples(
@@ -3883,6 +3923,8 @@ impl ProjectUniforms {
             cursor_stop_time,
             cursor_interp_fn,
         );
+        let smoothed_cursor_trail =
+            collect_smoothed_cursor_trail(project, cursor_time_for_interp, cursor_interp_fn);
         let degrees_per_uv =
             segment_frames.screen_size.x as f64 * 0.03 * project.cursor.rotation_amount as f64;
         let cursor_pose = cursor_pose_fn(cursor_time_for_interp, degrees_per_uv);
@@ -5124,6 +5166,7 @@ impl ProjectUniforms {
             prev_cursor: prev_interpolated_cursor,
             cursor_clip_visibility,
             click_ripples,
+            smoothed_cursor_trail,
             display_parent_motion_px: display_motion_parent,
             motion_blur_amount: cursor_motion_blur,
             masks,

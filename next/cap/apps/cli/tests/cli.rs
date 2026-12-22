@@ -80,10 +80,10 @@ fn no_args_prints_branded_intro() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert!(stderr(&output).is_empty(), "stderr: {}", stderr(&output));
     let text = stdout(&output);
-    assert!(text.contains("██████████████████"), "stdout: {text}");
-    assert!(text.contains("/ ___|__ _ _ __"), "stdout: {text}");
-    assert!(text.contains("cap record start --screen <id> --detach"));
-    assert!(text.contains("cap --help"));
+    assert!(text.contains("JIANKU"), "stdout: {text}");
+    assert!(text.contains("简库镜传 Next CLI"), "stdout: {text}");
+    assert!(text.contains("jiankuscreen record start --screen <id> --detach"));
+    assert!(text.contains("guide --json"));
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn no_args_json_is_parseable() {
     let output = run(&["--json"]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let json = parse_json(&output);
-    assert_eq!(json["name"], "cap");
+    assert_eq!(json["name"], "jiankuscreen");
     assert!(json["commands"].is_array());
 }
 
@@ -582,12 +582,15 @@ fn guide_json_is_parseable_and_self_describing() {
     let output = run(&["guide", "--json"]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let json = parse_json(&output);
-    assert_eq!(json["binary"], "cap");
+    assert_eq!(json["binary"], "jiankuscreen");
     assert_eq!(json["schemaVersion"], 3);
     assert!(json["commands"].is_array());
     assert!(json["env"].is_array());
     assert!(json["outputConvention"].is_object());
     let commands = serde_json::to_string(&json["commands"]).unwrap();
+    assert!(commands.contains("edit apply"));
+    assert!(commands.contains("sfx generate"));
+    assert!(commands.contains("agents detect"));
     assert!(commands.contains("caps unlock"));
     assert!(commands.contains("caps comments|reactions|update|sharing"));
     assert!(commands.contains("caps import loom"));
@@ -767,7 +770,10 @@ fn agent_installer_dry_run_is_machine_readable() {
     assert_eq!(json["target"], "codex");
     assert_eq!(json["dryRun"], true);
     assert_eq!(json["applied"], false);
-    assert_eq!(json["changes"].as_array().map(Vec::len), Some(2));
+    let changes = json["changes"].as_array().expect("changes array");
+    assert!(changes.len() >= 2);
+    assert!(changes.iter().any(|c| c["component"] == "skill"));
+    assert!(changes.iter().any(|c| c["component"] == "mcp"));
 }
 
 #[test]

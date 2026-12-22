@@ -1,3 +1,4 @@
+import { unwrap } from "solid-js/store";
 import type {
 	AudioTrackSegment,
 	Camera3DSegment,
@@ -88,7 +89,7 @@ export type AttributeClipboardPayload = {
 };
 
 export function isCopyableTrackType(type: string): type is CopyableTrackType {
-	return type in TRACK_ARRAY_KEY;
+	return Object.hasOwn(TRACK_ARRAY_KEY, type);
 }
 
 function getTrackArray(
@@ -125,7 +126,7 @@ export function copyTimelineElements(
 	if (indices.length === 0) return null;
 
 	const segments = indices
-		.map((index) => structuredClone(list[index]))
+		.map((index) => structuredClone(unwrap(list[index])))
 		.sort(
 			(a, b) =>
 				(Number(a.start) || 0) - (Number(b.start) || 0) ||
@@ -186,17 +187,16 @@ function findFreeLane(
 	end: number,
 	preferredLane: number,
 ): number {
-	const collides = (lane: number) =>
-		existing.some(
-			(item) =>
-				((item.track as number | undefined) ?? 0) === lane &&
-				overlaps(start, end, Number(item.start) || 0, Number(item.end) || 0),
-		);
-	if (!collides(preferredLane)) return preferredLane;
-	for (let lane = 0; lane < 32; lane += 1) {
-		if (!collides(lane)) return lane;
+	const occupied = new Set<number>();
+	for (const item of existing) {
+		if (overlaps(start, end, Number(item.start) || 0, Number(item.end) || 0)) {
+			occupied.add(Number(item.track) || 0);
+		}
 	}
-	return preferredLane + 1;
+	if (!occupied.has(preferredLane)) return preferredLane;
+	let lane = 0;
+	while (occupied.has(lane)) lane++;
+	return lane;
 }
 
 let pasteCounter = 0;
@@ -288,7 +288,7 @@ export function pasteTimelineElements(
 
 	const indices: number[] = [];
 	for (let i = 0; i < list.length; i += 1) {
-		if (insertedSet.has(list[i])) indices.push(i);
+		if (insertedSet.has(unwrap(list[i]))) indices.push(i);
 	}
 	return { type: payload.type, indices };
 }
@@ -333,7 +333,7 @@ export function copyTimelineAttributes(
 	const indices = sortedUniqueIndices(selection.indices, list.length);
 	if (indices.length === 0) return null;
 
-	const source = list[indices[0]];
+	const source = unwrap(list[indices[0]]);
 	const excluded = EXCLUDED_ATTRIBUTE_KEYS[selection.type];
 	const attributes: Record<string, unknown> = {};
 	for (const [k, v] of Object.entries(source)) {

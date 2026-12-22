@@ -129,6 +129,9 @@ export function isReservedEditorStroke(stroke: Hotkey) {
 	// Project menu and native window actions own these combinations.
 	return (
 		((stroke.meta || stroke.ctrl) &&
+			!stroke.alt &&
+			(stroke.code === "KeyC" || stroke.code === "KeyV")) ||
+		((stroke.meta || stroke.ctrl) &&
 			["KeyS", "KeyO", "KeyW", "KeyQ", "KeyM", "KeyH", "KeyF"].includes(
 				stroke.code,
 			)) ||

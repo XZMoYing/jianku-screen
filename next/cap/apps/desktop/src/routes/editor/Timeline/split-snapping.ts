@@ -17,6 +17,7 @@ export type SplitSnapResult = {
 const BOUNDARY_TRACKS = [
 	"styleSegments",
 	"imageSegments",
+	"shapeSegments",
 	"zoomSegments",
 	"sceneSegments",
 	"camera3dSegments",

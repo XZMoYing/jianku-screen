@@ -1,3 +1,4 @@
+import { readNv12Metadata, writeNv12Rgba } from "./nv12";
 import { type Consumer, createConsumer } from "./shared-frame-buffer";
 import {
 	disposeWebGPU,
@@ -233,51 +234,14 @@ interface FrameMetadataNv12 {
 
 type FrameMetadata = FrameMetadataRgba | FrameMetadataNv12;
 
-const NV12_VIDEO_MAGIC = 0x4e563132;
-const NV12_FULL_MAGIC = 0x4e563146;
-
 function parseFrameMetadata(bytes: Uint8Array): FrameMetadata | null {
 	if (bytes.byteLength < 24) return null;
-
-	if (bytes.byteLength >= 28) {
-		const formatOffset = bytes.byteOffset + bytes.byteLength - 4;
-		const formatView = new DataView(bytes.buffer, formatOffset, 4);
-		const formatFlag = formatView.getUint32(0, true);
-
-		if (formatFlag === NV12_VIDEO_MAGIC || formatFlag === NV12_FULL_MAGIC) {
-			const metadataOffset = bytes.byteOffset + bytes.byteLength - 28;
-			const meta = new DataView(bytes.buffer, metadataOffset, 28);
-			const yStride = meta.getUint32(0, true);
-			const height = meta.getUint32(4, true);
-			const width = meta.getUint32(8, true);
-			const frameNumber = meta.getUint32(12, true);
-			const targetTimeNs = meta.getBigUint64(16, true);
-
-			if (!width || !height || !yStride) return null;
-
-			const ySize = yStride * height;
-			const uvSize = yStride * Math.floor(height / 2);
-			const totalSize = ySize + uvSize;
-
-			if (bytes.byteLength - 28 < totalSize) {
-				return null;
-			}
-
-			return {
-				format: "nv12",
-				width,
-				height,
-				yStride,
-				fullRange: formatFlag === NV12_FULL_MAGIC,
-				frameNumber,
-				targetTimeNs,
-				ySize,
-				uvSize,
-				totalSize,
-			};
-		}
-	}
-
+	const nv12 = readNv12Metadata(
+		bytes.buffer,
+		bytes.byteOffset,
+		bytes.byteLength,
+	);
+	if (nv12 !== undefined) return nv12;
 	const metadataOffset = bytes.byteOffset + bytes.byteLength - 24;
 	const meta = new DataView(bytes.buffer, metadataOffset, 24);
 	const strideBytes = meta.getUint32(0, true);
@@ -327,79 +291,7 @@ function convertNv12ToRgba(
 	}
 	const rgba = nv12ConversionBuffer;
 
-	const ySize = yStride * height;
-	const yPlane = nv12Data;
-	const uvPlane = nv12Data.subarray(ySize);
-	const uvStride = yStride;
-
-	for (let row = 0; row < height; row++) {
-		const yRowOffset = row * yStride;
-		const uvRowOffset = (row >> 1) * uvStride;
-		const rgbaRowOffset = row * width * 4;
-
-		for (let col = 0; col < width; col += 2) {
-			const uvCol = (col >> 1) * 2;
-			const u = uvPlane[uvRowOffset + uvCol] - 128;
-			const v = uvPlane[uvRowOffset + uvCol + 1] - 128;
-			const d = u;
-			const e = v;
-
-			const y0 = yPlane[yRowOffset + col];
-			let r: number;
-			let g: number;
-			let b: number;
-			if (fullRange) {
-				r = y0 + ((359 * e + 128) >> 8);
-				g = y0 - ((88 * d + 183 * e + 128) >> 8);
-				b = y0 + ((454 * d + 128) >> 8);
-			} else {
-				const c0 = 298 * (y0 - 16);
-				r = (c0 + 409 * e + 128) >> 8;
-				g = (c0 - 100 * d - 208 * e + 128) >> 8;
-				b = (c0 + 516 * d + 128) >> 8;
-			}
-
-			r = r < 0 ? 0 : r > 255 ? 255 : r;
-			g = g < 0 ? 0 : g > 255 ? 255 : g;
-			b = b < 0 ? 0 : b > 255 ? 255 : b;
-
-			const rgbaOffset = rgbaRowOffset + col * 4;
-			rgba[rgbaOffset] = r;
-			rgba[rgbaOffset + 1] = g;
-			rgba[rgbaOffset + 2] = b;
-			rgba[rgbaOffset + 3] = 255;
-
-			const nextCol = col + 1;
-			if (nextCol < width) {
-				const y1 = yPlane[yRowOffset + nextCol];
-				let nextR: number;
-				let nextG: number;
-				let nextB: number;
-				if (fullRange) {
-					nextR = y1 + ((359 * e + 128) >> 8);
-					nextG = y1 - ((88 * d + 183 * e + 128) >> 8);
-					nextB = y1 + ((454 * d + 128) >> 8);
-				} else {
-					const c1 = 298 * (y1 - 16);
-					nextR = (c1 + 409 * e + 128) >> 8;
-					nextG = (c1 - 100 * d - 208 * e + 128) >> 8;
-					nextB = (c1 + 516 * d + 128) >> 8;
-				}
-
-				nextR = nextR < 0 ? 0 : nextR > 255 ? 255 : nextR;
-				nextG = nextG < 0 ? 0 : nextG > 255 ? 255 : nextG;
-				nextB = nextB < 0 ? 0 : nextB > 255 ? 255 : nextB;
-
-				const nextRgbaOffset = rgbaOffset + 4;
-				rgba[nextRgbaOffset] = nextR;
-				rgba[nextRgbaOffset + 1] = nextG;
-				rgba[nextRgbaOffset + 2] = nextB;
-				rgba[nextRgbaOffset + 3] = 255;
-			}
-		}
-	}
-
-	return rgba.subarray(0, rgbaSize);
+	return writeNv12Rgba(rgba, nv12Data, width, height, yStride, fullRange);
 }
 
 function renderBorrowedWebGPU(bytes: Uint8Array, release: () => void): boolean {
@@ -865,7 +757,7 @@ function startRenderLoop() {
 	if (!hasRenderer) return;
 
 	rafRunning = true;
-	if (renderOnArrival && !useSharedBuffer && renderMode !== "webgpu") {
+	if (renderOnArrival && !useSharedBuffer) {
 		renderLoop();
 	} else {
 		_rafId = requestAnimationFrame(renderLoop);

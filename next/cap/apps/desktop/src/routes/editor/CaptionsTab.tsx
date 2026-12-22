@@ -61,14 +61,13 @@ import {
 	transcribeEditorCaptions,
 } from "./captions";
 import { useEditorContext } from "./context";
+import { FontWeightSelect } from "./FontWeightSelect";
 import {
 	CAPTION_ANIMATION_OPTIONS,
 	CAPTION_HIGHLIGHT_STYLE_OPTIONS,
 	CAPTION_POSITION_OPTIONS,
 	FONT_OPTIONS,
-	getTextWeightLabel,
 	HexColorInput,
-	TEXT_WEIGHT_OPTIONS,
 } from "./text-style";
 import {
 	EditorButton,
@@ -82,7 +81,6 @@ import {
 	Slider,
 	Subfield,
 	topLeftAnimateClasses,
-	topSlideAnimateClasses,
 } from "./ui";
 
 const selectTriggerClass =
@@ -1862,63 +1860,12 @@ export function CaptionsTab(props: {
 						</KSelect>
 					</Field>
 
-					<Field name={localize("Font Weight")} inline>
-						<KSelect
-							options={TEXT_WEIGHT_OPTIONS}
-							optionValue="value"
-							optionTextValue="label"
-							value={{
-								label: "Custom",
-								value: getSetting("fontWeight"),
-							}}
-							onChange={(value) => {
-								if (!value) return;
-								updateCaptionSetting("fontWeight", value.value);
-							}}
-							disabled={!hasCaptions()}
-							itemComponent={(selectItemProps) => (
-								<MenuItem<typeof KSelect.Item>
-									as={KSelect.Item}
-									item={selectItemProps.item}
-								>
-									<KSelect.ItemLabel class="flex-1">
-										{localize(selectItemProps.item.rawValue.label)}
-									</KSelect.ItemLabel>
-									<KSelect.ItemIndicator class="ml-auto text-ed-accent">
-										<IconCapCircleCheck />
-									</KSelect.ItemIndicator>
-								</MenuItem>
-							)}
-						>
-							<KSelect.Trigger class={selectTriggerClass}>
-								<KSelect.Value<{
-									label: string;
-									value: number;
-								}> class="truncate">
-									{(state) =>
-										localize(
-											state.selectedOption()?.label ??
-												getTextWeightLabel(getSetting("fontWeight")),
-										)
-									}
-								</KSelect.Value>
-								<KSelect.Icon>
-									<IconCapChevronDown class="shrink-0 size-3.5 transition-transform transform text-ed-text-3 data-expanded:rotate-180" />
-								</KSelect.Icon>
-							</KSelect.Trigger>
-							<KSelect.Portal>
-								<PopperContent<typeof KSelect.Content>
-									as={KSelect.Content}
-									class={cx(topSlideAnimateClasses, "z-50")}
-								>
-									<MenuItemList<typeof KSelect.Listbox>
-										class="overflow-y-auto max-h-40"
-										as={KSelect.Listbox}
-									/>
-								</PopperContent>
-							</KSelect.Portal>
-						</KSelect>
-					</Field>
+					<FontWeightSelect
+						value={getSetting("fontWeight")}
+						triggerClass={selectTriggerClass}
+						disabled={!hasCaptions()}
+						onChange={(value) => updateCaptionSetting("fontWeight", value)}
+					/>
 				</div>
 
 				<div class="w-full border-t border-ed-line" />

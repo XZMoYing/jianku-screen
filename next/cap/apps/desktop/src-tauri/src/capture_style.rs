@@ -103,6 +103,17 @@ pub async fn snapshot(
     animated: bool,
 ) -> Result<(), String> {
     let Some(mut style) = saved(app)? else {
+        let mut config = crate::recording::default_project_config();
+        let before = serde_json::to_string(&config.cursor).ok();
+        apply_wizard_cursor_defaults(app, &mut config);
+        let after = serde_json::to_string(&config.cursor).ok();
+        if before != after {
+            std::fs::write(
+                project.join("capture-style.json"),
+                serde_json::to_vec(&config).map_err(|error| error.to_string())?,
+            )
+            .map_err(|error| error.to_string())?;
+        }
         return Ok(());
     };
     if style.desktop_wallpaper {
@@ -157,6 +168,49 @@ pub async fn snapshot(
     .map_err(|error| error.to_string())
 }
 
+fn apply_wizard_cursor_defaults(app: &AppHandle, config: &mut ProjectConfiguration) {
+    let Ok(Some(settings)) = crate::general_settings::GeneralSettingsStore::get(app) else {
+        return;
+    };
+    if let Some(style) = settings.default_cursor_style.as_deref() {
+        let next = match style {
+            "shouzhuo" => Some(cap_project::CursorType::Shouzhuo),
+            "fluidSkydive" => Some(cap_project::CursorType::FluidSkydive),
+            "fluidClassic" => Some(cap_project::CursorType::FluidClassic),
+            "fluidOsu" => Some(cap_project::CursorType::FluidOsu),
+            "fluidDot" => Some(cap_project::CursorType::FluidDot),
+            "macos" => Some(cap_project::CursorType::MacOS),
+            "tahoe" => Some(cap_project::CursorType::MacOSTahoe),
+            "windows" => Some(cap_project::CursorType::Windows),
+            "circle" => Some(cap_project::CursorType::Circle),
+            _ => None,
+        };
+        if let Some(cursor_type) = next {
+            config.cursor.set_cursor_type(cursor_type);
+        }
+    }
+    if settings.default_cursor_click_bounce {
+        config.cursor.click_bounce = true;
+    }
+    if let Some(trail_style) = settings.default_cursor_trail_style.as_deref() {
+        let parsed = match trail_style {
+            "comet" => Some(cap_project::CursorTrailStyle::Comet),
+            "neon" => Some(cap_project::CursorTrailStyle::Neon),
+            "beads" => Some(cap_project::CursorTrailStyle::Beads),
+            "minimal" => Some(cap_project::CursorTrailStyle::Minimal),
+            "fluid" => Some(cap_project::CursorTrailStyle::Fluid),
+            _ => None,
+        };
+        if let Some(style) = parsed {
+            config.cursor.trail = Some(cap_project::CursorTrailConfig {
+                enabled: true,
+                style,
+                ..Default::default()
+            });
+        }
+    }
+}
+
 pub fn recording_config(
     app: &AppHandle,
     project: &Path,
@@ -164,7 +218,17 @@ pub fn recording_config(
     if let Some(config) = project_config(project)? {
         return Ok(Some(config));
     }
-    Ok(crate::presets::PresetsStore::get_default_preset(app)?.map(|preset| preset.config))
+    if let Some(preset) = crate::presets::PresetsStore::get_default_preset(app)? {
+        return Ok(Some(preset.config));
+    }
+    let mut config = crate::recording::default_project_config();
+    let before = serde_json::to_string(&config.cursor).ok();
+    apply_wizard_cursor_defaults(app, &mut config);
+    let after = serde_json::to_string(&config.cursor).ok();
+    if before != after {
+        return Ok(Some(config));
+    }
+    Ok(None)
 }
 
 pub fn project_config(project: &Path) -> Result<Option<ProjectConfiguration>, String> {

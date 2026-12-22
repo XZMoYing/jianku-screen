@@ -52,3 +52,9 @@ Copyright (c) 2023-present Cap Software, Inc.
   - 摄像头实时 GPU 美颜滤镜（YCbCr 肤色蒙版 + 8 采样保边双边磨皮 + 柔和肤色提亮，编辑器与实时演示共用设置）。
   - 时间线空白区框选多段（Marquee Selection）及时间尺点击/拖动保留既有选中状态。
 - 以上改动已完成无头编译、严格 `cargo clippy -- -D warnings`、各 crate 单元测试、前端 TypeScript/Biome/Vitest/本地化审计与 `0.2.0-alpha.109` 正式打包及合成工程验证；实机录屏掉帧复测、权限（TCC）同步实测、副屏/会议/移动设备实机验收与完整视觉对照仍待实机验收，不标为已实机通过。
+
+## 开源光标与音效集成（2026-12-22）
+
+- **`Shouzhuo03/Shouzhuo-Cursor-Skill`（MIT，© 2026 守拙Shouzhuo）**：引入 `cursor-arrow-shouzhuo-blue.svg` 与 `cursor-grab.svg` 资产（`crates/cursor-info/assets/shouzhuo/`），并参考其点击按压回弹、动态倾角档位与二阶弹簧水平跟随名牌算法。完整许可文本见 `licenses/shouzhuo-cursor-LICENSE.txt`。
+- **`Shouzhuo03/Shouzhuo-SFX-skill`（MIT）**：引入 17 个 48 kHz 16-bit 立体声 WAV 单条音效素材（`apps/desktop/src/assets/sfx/`），并基于其频段分层、波峰对齐与软限幅理念在 `crates/audio/src/sfx.rs` 实现纯 Rust 零依赖程序化音效合成引擎。完整许可文本见 `licenses/shouzhuo-sfx-LICENSE.txt`。
+- **`lyfiiu/FluidCursor`（MIT）**：参考并移植其 2D SDF 光标几何（`skydive` / `classic` / `osu` / `dot` 与多形态过渡）、速度融合与五种流光拖尾至跨平台 WGSL 着色器（`crates/rendering/src/shaders/fluid_cursor.wgsl` 与 `crates/rendering/src/layers/fluid_cursor.rs`）。完整许可文本见 `licenses/fluid-cursor-LICENSE.txt`。

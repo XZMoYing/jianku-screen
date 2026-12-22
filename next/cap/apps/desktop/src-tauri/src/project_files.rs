@@ -144,12 +144,30 @@ pub async fn copy_editor_project(
     destination: PathBuf,
 ) -> Result<PathBuf, String> {
     let source = editor.project_path.clone();
+    let dialog_app = app.clone();
     let result = tokio::task::spawn_blocking(move || {
-        cap_project::create_portable_project_copy(&source, &destination)
+        use crate::interface_language::text;
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+        cap_project::create_portable_project_copy(&source, &destination, |paths| {
+            let list = paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join("\n");
+            let message = text(&dialog_app, "便携副本将复制工程引用的外部素材（共 {count} 个文件）：\n{paths}\n请确认其中没有敏感文件，再继续保存。")
+                .replace("{count}", &paths.len().to_string())
+                .replace("{paths}", &list);
+            dialog_app.dialog().message(message)
+                .title(text(&dialog_app, "包含外部素材"))
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    text(&dialog_app, "继续保存"),
+                    text(&dialog_app, "取消"),
+                ))
+                .blocking_show()
+        })
     })
     .await
     .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "PORTABLE_COPY_CANCELLED".to_string())?;
     if let Err(error) = remember_project(&app, result.path.clone()) {
         tracing::warn!(%error, "Project copied but could not be added to local history");
     }

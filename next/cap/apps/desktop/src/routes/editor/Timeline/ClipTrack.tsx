@@ -65,6 +65,7 @@ import {
 } from "../timeline-holds";
 import { createClipTrim } from "./clip-trim";
 import { useSegmentContext, useTimelineContext } from "./context";
+import { filmstripSampleTime } from "./filmstrip-time";
 import { createTimelineMouseDrag } from "./mouse-drag";
 import { getSectionMarker } from "./sectionMarker";
 import {
@@ -179,7 +180,6 @@ function formatTime(totalSeconds: number): string {
 }
 
 const FILMSTRIP_TILE_WIDTH = 84;
-const FILMSTRIP_BUCKET_SECONDS = 0.5;
 const FILMSTRIP_MAX_CONCURRENT = 3;
 
 const clipThumbUrlCache = new Map<string, string>();
@@ -212,12 +212,7 @@ function requestClipThumbnail(
 	recordingSegment: number,
 	sourceTime: number,
 ): Promise<string | null> {
-	const quantized = Math.max(
-		0,
-		Math.round(sourceTime / FILMSTRIP_BUCKET_SECONDS) *
-			FILMSTRIP_BUCKET_SECONDS,
-	);
-	const cacheKey = `${projectKey}:${recordingSegment}:${Math.round(quantized * 1000)}`;
+	const cacheKey = JSON.stringify([projectKey, recordingSegment, sourceTime]);
 	const cached = clipThumbUrlCache.get(cacheKey);
 	if (cached) return Promise.resolve(cached);
 	const existing = clipThumbInFlight.get(cacheKey);
@@ -229,7 +224,7 @@ function requestClipThumbnail(
 		try {
 			const filePath = await commands.getClipThumbnail(
 				recordingSegment,
-				quantized,
+				sourceTime,
 			);
 			const url = convertFileSrc(filePath);
 			clipThumbUrlCache.set(cacheKey, url);
@@ -258,16 +253,6 @@ function FilmstripTile(props: {
 		const key = props.projectKey;
 		const seg = props.recordingSegment;
 		const t = props.sourceTime;
-		const quantized = Math.max(
-			0,
-			Math.round(t / FILMSTRIP_BUCKET_SECONDS) * FILMSTRIP_BUCKET_SECONDS,
-		);
-		const cacheKey = `${key}:${seg}:${Math.round(quantized * 1000)}`;
-		const cached = clipThumbUrlCache.get(cacheKey);
-		if (cached) {
-			setUrl(cached);
-			return;
-		}
 		void requestClipThumbnail(key, seg, t).then((resolved) => {
 			if (!cancelled && resolved) setUrl(resolved);
 		});
@@ -381,7 +366,11 @@ function ClipFilmstrip(props: {
 			const tileW = Math.min(FILMSTRIP_TILE_WIDTH, fullWidth - leftPx);
 			if (tileW <= 1) break;
 			const centerOutputTime = (leftPx + tileW * 0.5) / pxPerSec;
-			const sourceTime = sourceTimeAt(centerOutputTime);
+			const sourceTime = filmstripSampleTime(
+				sourceTimeAt(centerOutputTime),
+				props.segment.start,
+				props.segment.end,
+			);
 			list.push({
 				key: `${idx}`,
 				leftPx,

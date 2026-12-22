@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -29,7 +29,8 @@ pub fn resolve_project_asset_path(project: &Path, stored: &str) -> PathBuf {
 pub fn create_portable_project_copy(
     source: &Path,
     destination: &Path,
-) -> io::Result<ProjectCopyReport> {
+    confirm: impl FnOnce(&[&Path]) -> bool,
+) -> io::Result<Option<ProjectCopyReport>> {
     let source = source.canonicalize()?;
     crate::append_publication::ensure_no_pending_append(&source)?;
     let original_meta = fs::read(source.join("recording-meta.json"))?;
@@ -68,14 +69,10 @@ pub fn create_portable_project_copy(
     );
     require_new_destination(&destination)?;
     let original_config = read_optional_file(&source.join("project-config.json"))?;
-    let staging = tempfile::Builder::new()
-        .prefix(".jianku-project-copy-")
-        .tempdir_in(&parent)?;
-    copy_tree(&source, staging.path())?;
-    let mut assets = AssetCopier {
+    let mut assets = AssetPlan {
         source: source.clone(),
-        staging: staging.path().to_path_buf(),
-        external: HashMap::new(),
+        internal: Vec::new(),
+        external: BTreeMap::new(),
     };
     let mut metadata: Value = serde_json::from_slice(&original_meta)?;
     if let Some(segment) = metadata.get_mut("segment") {
@@ -89,9 +86,9 @@ pub fn create_portable_project_copy(
     if let Some(cursors) = metadata.get_mut("cursors").and_then(Value::as_object_mut) {
         for cursor in cursors.values_mut() {
             if cursor.is_string() {
-                assets.materialize(cursor)?;
+                assets.plan_asset(cursor)?;
             } else if let Some(path) = cursor.get_mut("imagePath") {
-                assets.materialize(path)?;
+                assets.plan_asset(path)?;
             }
         }
     }
@@ -110,11 +107,7 @@ pub fn create_portable_project_copy(
         ),
     );
     object.remove("upload");
-    fs::write(
-        staging.path().join("recording-meta.json"),
-        serde_json::to_vec_pretty(&metadata)?,
-    )?;
-    if let Some(bytes) = &original_config {
+    let rewritten_config = if let Some(bytes) = &original_config {
         let mut config: Value = serde_json::from_slice(bytes)?;
         let typed: ProjectConfiguration = serde_json::from_value(config.clone())?;
         typed.validate().map_err(io::Error::other)?;
@@ -124,7 +117,7 @@ pub fn create_portable_project_copy(
                 if let Some(segments) = timeline.get_mut(key).and_then(Value::as_array_mut) {
                     for segment in segments {
                         if let Some(path) = segment.get_mut("path") {
-                            assets.materialize(path)?;
+                            assets.plan_asset(path)?;
                         }
                     }
                 }
@@ -143,10 +136,45 @@ pub fn create_portable_project_copy(
                 }
             }
         }
-        fs::write(
-            staging.path().join("project-config.json"),
-            serde_json::to_vec_pretty(&config)?,
+        Some(serde_json::to_vec_pretty(&config)?)
+    } else {
+        None
+    };
+    if !assets.external.is_empty() {
+        let paths: Vec<_> = assets.external.keys().map(PathBuf::as_path).collect();
+        if !confirm(&paths) {
+            return Ok(None);
+        }
+    }
+    let staging = tempfile::Builder::new()
+        .prefix(".jianku-project-copy-")
+        .tempdir_in(&parent)?;
+    copy_tree(&source, staging.path())?;
+    for relative in &assets.internal {
+        if !staging.path().join(relative).is_file() {
+            return Err(io::Error::other("An internal project asset was not copied"));
+        }
+    }
+    for (path, relative) in &assets.external {
+        if path.canonicalize()? != *path {
+            return Err(io::Error::other(
+                "External asset changed during confirmation",
+            ));
+        }
+        let target = staging.path().join(relative);
+        fs::create_dir_all(
+            target
+                .parent()
+                .ok_or_else(|| io::Error::other("Invalid asset path"))?,
         )?;
+        copy_file_checked(path, &target)?;
+    }
+    fs::write(
+        staging.path().join("recording-meta.json"),
+        serde_json::to_vec_pretty(&metadata)?,
+    )?;
+    if let Some(bytes) = rewritten_config {
+        fs::write(staging.path().join("project-config.json"), bytes)?;
     }
     crate::append_publication::ensure_no_pending_append(&source)?;
     if fs::read(source.join("recording-meta.json"))? != original_meta
@@ -164,7 +192,7 @@ pub fn create_portable_project_copy(
         embedded_assets: assets.external.len() as u32,
     };
     publish_directory(staging.path(), &destination)?;
-    Ok(report)
+    Ok(Some(report))
 }
 
 fn read_optional_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -186,41 +214,38 @@ fn require_new_destination(path: &Path) -> io::Result<()> {
     }
 }
 
-fn copy_segment_assets(segment: &mut Value, assets: &mut AssetCopier) -> io::Result<()> {
+fn copy_segment_assets(segment: &mut Value, assets: &mut AssetPlan) -> io::Result<()> {
     for key in ["display", "camera", "audio", "mic", "system_audio"] {
         if let Some(path) = segment.get_mut(key).and_then(|track| track.get_mut("path")) {
-            assets.materialize(path)?;
+            assets.plan_asset(path)?;
         }
     }
     for key in ["cursor", "keyboard"] {
         if let Some(path) = segment.get_mut(key) {
-            assets.materialize(path)?;
+            assets.plan_asset(path)?;
         }
     }
     Ok(())
 }
 
-fn copy_background_asset(
-    background: Option<&mut Value>,
-    assets: &mut AssetCopier,
-) -> io::Result<()> {
+fn copy_background_asset(background: Option<&mut Value>, assets: &mut AssetPlan) -> io::Result<()> {
     if let Some(path) = background
         .and_then(|value| value.get_mut("source"))
         .and_then(|source| source.get_mut("path"))
     {
-        assets.materialize(path)?;
+        assets.plan_asset(path)?;
     }
     Ok(())
 }
 
-struct AssetCopier {
+struct AssetPlan {
     source: PathBuf,
-    staging: PathBuf,
-    external: HashMap<PathBuf, String>,
+    internal: Vec<PathBuf>,
+    external: BTreeMap<PathBuf, String>,
 }
 
-impl AssetCopier {
-    fn materialize(&mut self, value: &mut Value) -> io::Result<()> {
+impl AssetPlan {
+    fn plan_asset(&mut self, value: &mut Value) -> io::Result<()> {
         let Some(stored) = value.as_str().filter(|path| !path.is_empty()) else {
             return Ok(());
         };
@@ -241,10 +266,7 @@ impl AssetCopier {
             )));
         }
         let relative = if let Ok(relative) = resolved.strip_prefix(&self.source) {
-            let target = self.staging.join(relative);
-            if !target.is_file() {
-                return Err(io::Error::other("An internal project asset was not copied"));
-            }
+            self.internal.push(relative.to_path_buf());
             relative.to_string_lossy().replace('\\', "/")
         } else if let Some(relative) = self.external.get(&resolved) {
             relative.clone()
@@ -254,13 +276,6 @@ impl AssetCopier {
                 .and_then(|name| name.to_str())
                 .unwrap_or("asset");
             let relative = format!("assets/portable/{}/{file_name}", uuid::Uuid::new_v4());
-            let target = self.staging.join(&relative);
-            fs::create_dir_all(
-                target
-                    .parent()
-                    .ok_or_else(|| io::Error::other("Invalid asset path"))?,
-            )?;
-            copy_file_checked(&resolved, &target)?;
             self.external.insert(resolved, relative.clone());
             relative
         };
@@ -366,6 +381,57 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn copy_approved(source: &Path, destination: &Path) -> io::Result<ProjectCopyReport> {
+        create_portable_project_copy(source, destination, |_| true)?
+            .ok_or_else(|| io::Error::other("unexpected cancellation"))
+    }
+
+    #[test]
+    fn internal_assets_need_no_approval() {
+        let root = tempfile::tempdir().unwrap();
+        let source = fixture(root.path());
+        assert!(
+            create_portable_project_copy(&source, &root.path().join("copy.jks"), |_| panic!(
+                "unexpected prompt"
+            ))
+            .unwrap()
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn confirmation_includes_all_unique_external_paths_before_staging() {
+        let root = tempfile::tempdir().unwrap();
+        let source = fixture(root.path());
+        let destination = root.path().join("copy.jks");
+        let paths: Vec<_> = (0..8)
+            .map(|n| {
+                let path = root.path().join(format!("{n}.png"));
+                fs::write(&path, b"fixture").unwrap();
+                path.canonicalize().unwrap()
+            })
+            .collect();
+        let meta = source.join("recording-meta.json");
+        let mut metadata: Value = serde_json::from_slice(&fs::read(&meta).unwrap()).unwrap();
+        metadata["cursors"]["arrow"]["imagePath"] = json!(paths[7]);
+        fs::write(meta, serde_json::to_vec(&metadata).unwrap()).unwrap();
+        let config_path = source.join("project-config.json");
+        let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+        config["timeline"] = json!({"segments":[],"zoomSegments":[],"imageSegments": paths[..7].iter().chain(paths[..1].iter()).map(|p|json!({"path":p})).collect::<Vec<_>>()});
+        fs::write(config_path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let result = create_portable_project_copy(&source, &destination, |actual| {
+            assert_eq!(
+                actual,
+                paths.iter().map(PathBuf::as_path).collect::<Vec<_>>()
+            );
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 9);
+            false
+        })
+        .unwrap();
+        assert!(result.is_none());
+        assert!(!destination.exists());
+    }
+
     fn fixture(root: &Path) -> PathBuf {
         let source = root.join("source.cap");
         fs::create_dir_all(source.join("content")).unwrap();
@@ -404,7 +470,7 @@ mod tests {
         let original_meta = fs::read(source.join("recording-meta.json")).unwrap();
         let original_config = fs::read(source.join("project-config.json")).unwrap();
         let destination = root.path().join("copy.jks");
-        let report = create_portable_project_copy(&source, &destination).unwrap();
+        let report = copy_approved(&source, &destination).unwrap();
         assert_eq!(report.embedded_assets, 1);
         assert_eq!(
             fs::read(source.join("recording-meta.json")).unwrap(),
@@ -458,7 +524,7 @@ mod tests {
         config.write(&source).unwrap();
         let original = fs::read(source.join("project-config.json")).unwrap();
         let destination = root.path().join("copy.jks");
-        assert!(create_portable_project_copy(&source, &destination).is_err());
+        assert!(copy_approved(&source, &destination).is_err());
         assert!(!destination.exists());
         assert_eq!(
             fs::read(source.join("project-config.json")).unwrap(),
@@ -479,9 +545,9 @@ mod tests {
         let destination = root.path().join("copy.jks");
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("keep"), b"existing").unwrap();
-        assert!(create_portable_project_copy(&source, &destination).is_err());
+        assert!(copy_approved(&source, &destination).is_err());
         assert_eq!(fs::read(destination.join("keep")).unwrap(), b"existing");
-        assert!(create_portable_project_copy(&source, &source.join("nested.jks")).is_err());
+        assert!(copy_approved(&source, &source.join("nested.jks")).is_err());
         assert!(!source.join("nested.jks").exists());
     }
 
@@ -496,7 +562,7 @@ mod tests {
             let original = serde_json::to_vec(&metadata).unwrap();
             fs::write(source.join("recording-meta.json"), &original).unwrap();
             let destination = root.path().join("copy.jks");
-            assert!(create_portable_project_copy(&source, &destination).is_err());
+            assert!(copy_approved(&source, &destination).is_err());
             assert!(!destination.exists());
             assert_eq!(
                 fs::read(source.join("recording-meta.json")).unwrap(),
@@ -529,7 +595,9 @@ mod tests {
         )
         .unwrap();
         let destination = root.path().join("copy.jks");
-        let report = create_portable_project_copy(&source, &destination).unwrap();
+        let report = create_portable_project_copy(&source, &destination, |paths| paths.len() == 4)
+            .unwrap()
+            .unwrap();
         assert_eq!(report.embedded_assets, 4);
         for path in [&video, &sound, &events, &cursor] {
             fs::remove_file(path).unwrap();
@@ -568,7 +636,7 @@ mod tests {
         let source = fixture(root.path());
         std::os::unix::fs::symlink(&source, source.join("cycle")).unwrap();
         let destination = root.path().join("copy.jks");
-        assert!(create_portable_project_copy(&source, &destination).is_err());
+        assert!(copy_approved(&source, &destination).is_err());
         assert!(!destination.exists());
         assert!(source.join("content/display.mp4").is_file());
     }

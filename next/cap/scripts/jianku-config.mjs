@@ -27,12 +27,18 @@ export function jiankuBuildConfiguration(platform = process.platform) {
 	const read = (name) =>
 		JSON.parse(readFileSync(path.join(directory, name), "utf8"));
 	const common = read("tauri.jianku.conf.json");
+	const config =
+		platform === "darwin"
+			? mergeTauriConfig(common, read("tauri.jianku.macos.json"))
+			: platform === "win32"
+				? mergeTauriConfig(
+						mergeTauriConfig(common, { bundle: { macOS: null } }),
+						read("tauri.jianku.windows.json"),
+					)
+				: mergeTauriConfig(common, { bundle: { macOS: null } });
 	return {
 		platform,
 		bundle: bundles[platform],
-		config:
-			platform === "darwin"
-				? mergeTauriConfig(common, read("tauri.jianku.macos.json"))
-				: common,
+		config,
 	};
 }
