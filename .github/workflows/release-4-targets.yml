@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: jianku-release-${{ github.ref_name }}
+  group: jianku-release-${{ github.ref_name }}-${{ inputs.release_tag || 'all' }}
   cancel-in-progress: false
 
 defaults:
@@ -270,8 +270,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $conf = Get-Content "apps/desktop/src-tauri/tauri.jianku.conf.json" -Raw | ConvertFrom-Json
-          $version = $conf.version
+          $version = (node --input-type=module -e 'import { jiankuBuildConfiguration } from "./scripts/jianku-config.mjs"; console.log(jiankuBuildConfiguration("win32").config.version);').Trim()
+          if (-not $version -or $version -notmatch "-beta\.") {
+            throw "Expected Windows build version to be a beta version, got '$version'."
+          }
           $bundleDir = "target/${{ matrix.target }}/release/bundle/nsis"
           $installers = Get-ChildItem -Path $bundleDir -Filter "*.exe"
           if (-not $installers) {
@@ -309,7 +311,7 @@ jobs:
           set -euo pipefail
           node scripts/jianku.mjs release --target ${{ matrix.target }}
           node scripts/jianku.mjs dmg release --target ${{ matrix.target }}
-          VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("apps/desktop/src-tauri/tauri.jianku.conf.json","utf8")).version)')"
+          VERSION="$(node --input-type=module -e 'import { jiankuBuildConfiguration } from "./scripts/jianku-config.mjs"; console.log(jiankuBuildConfiguration("darwin").config.version);')"
           SRC="target/${{ matrix.target }}/release/bundle/dmg/Jianku-Screen-Next-${VERSION}-${{ matrix.arch }}.dmg"
           OUT_DIR="target/release-assets"
           mkdir -p "$OUT_DIR"
@@ -369,22 +371,37 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("next/cap/apps/desktop/src-tauri/tauri.jianku.conf.json","utf8")).version)')"
+          WIN_VERSION="$(node --input-type=module -e 'import { jiankuBuildConfiguration } from "./next/cap/scripts/jianku-config.mjs"; console.log(jiankuBuildConfiguration("win32").config.version);')"
+          MAC_VERSION="$(node --input-type=module -e 'import { jiankuBuildConfiguration } from "./next/cap/scripts/jianku-config.mjs"; console.log(jiankuBuildConfiguration("darwin").config.version);')"
+          EXE_COUNT=$(find release-assets -type f -name '*.exe' | wc -l | tr -d ' ')
+          DMG_COUNT=$(find release-assets -type f -name '*.dmg' | wc -l | tr -d ' ')
+          if [ "$EXE_COUNT" -gt 0 ] && [ "$DMG_COUNT" -eq 0 ]; then
+            VERSION="$WIN_VERSION"
+            LABEL="Beta"
+          elif [ "$DMG_COUNT" -gt 0 ] && [ "$EXE_COUNT" -eq 0 ]; then
+            VERSION="$MAC_VERSION"
+            LABEL="试用版"
+          else
+            VERSION="${WIN_VERSION} / ${MAC_VERSION}"
+            LABEL="Windows Beta / macOS 试用版"
+          fi
           if [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
           elif [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
+          elif [ "$EXE_COUNT" -gt 0 ] && [ "$DMG_COUNT" -eq 0 ]; then
+            TAG="next-v${WIN_VERSION}-release"
           else
-            TAG="next-v${VERSION}-release"
+            TAG="next-v${MAC_VERSION}-release"
           fi
-          NOTES="## 简库镜传 Next ${VERSION}（试用版 / Pre-release）\n\n- Windows 安装包（NSIS \`.exe\`）：未签名试用版，首次安装可能出现 SmartScreen 提示，点击「仍要运行」即可。\n- macOS 安装包（\`.dmg\`）：ad-hoc 临时签名试用版（未经 Apple 公证），首次打开若提示无法验证，可在「系统设置 → 隐私与安全性」中选择「仍要打开」或执行 \`xattr -cr \"/Applications/Jianku Screen Next.app\"\`。\n- 校验文件：\`SHA256SUMS.txt\`。\n- 当前基于 \`main\` 分支源码构建，Windows / macOS Intel 尚未经实机人工验收。"
+          NOTES="## 简库镜传 Next ${VERSION}（${LABEL} / Pre-release）\n\n- Windows 安装包（NSIS \`.exe\`）：\`${WIN_VERSION}\` 未签名 Beta 试用版，首次安装可能出现 SmartScreen 提示，点击「仍要运行」即可。\n- macOS 安装包（\`.dmg\`）：\`${MAC_VERSION}\` ad-hoc 临时签名试用版（未经 Apple 公证），首次打开若提示无法验证，可在「系统设置 → 隐私与安全性」中选择「仍要打开」或执行 \`xattr -cr \"/Applications/Jianku Screen Next.app\"\`。\n- 校验文件：\`SHA256SUMS.txt\`。\n- 当前基于 \`main\` 分支源码构建，Windows / macOS Intel 尚未经实机人工验收。"
           printf "%b\n" "$NOTES" > release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
-            gh release edit "$TAG" --notes-file release-notes.md --prerelease
+            gh release edit "$TAG" --title "简库镜传 Next ${VERSION} (${LABEL})" --notes-file release-notes.md --prerelease
           else
             gh release create "$TAG" release-assets/* \
-              --title "简库镜传 Next ${VERSION} (试用版)" \
+              --title "简库镜传 Next ${VERSION} (${LABEL})" \
               --notes-file release-notes.md \
               --prerelease \
               --target "$GITHUB_SHA"

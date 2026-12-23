@@ -71,15 +71,15 @@ impl CursorShapeWindows {
         Some(match self {
             Self::Arrow => ResolvedCursor {
                 raw: include_str!("../assets/windows/arrow.svg"),
-                hotspot: (0.288, 0.189),
+                hotspot: (0.190, 0.128),
             },
             Self::IBeam => ResolvedCursor {
                 raw: include_str!("../assets/windows/ibeam.svg"),
-                hotspot: (0.490, 0.471),
+                hotspot: (0.5, 0.5),
             },
             Self::Wait => ResolvedCursor {
                 raw: include_str!("../assets/windows/wait.svg"),
-                hotspot: (0.5, 0.52),
+                hotspot: (0.5, 0.5),
             },
             Self::Cross => ResolvedCursor {
                 raw: include_str!("../assets/windows/cross.svg"),
@@ -115,11 +115,11 @@ impl CursorShapeWindows {
             },
             Self::Hand => ResolvedCursor {
                 raw: include_str!("../assets/windows/hand.svg"),
-                hotspot: (0.441, 0.143),
+                hotspot: (0.451, 0.134),
             },
             Self::AppStarting => ResolvedCursor {
                 raw: include_str!("../assets/windows/appstarting.svg"),
-                hotspot: (0.055, 0.368),
+                hotspot: (0.100, 0.304),
             },
             Self::Help => ResolvedCursor {
                 raw: include_str!("../assets/windows/idchelp.svg"),

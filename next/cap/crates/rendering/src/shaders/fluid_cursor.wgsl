@@ -6,6 +6,7 @@ struct Uniforms {
     shape_state: vec4<f32>,
     variant_params: vec4<f32>,
     screen_bounds: vec4<f32>,
+    active_bounds: vec4<f32>,
     arrow_fill: vec4<f32>,
     arrow_rim: vec4<f32>,
     arrow_shadow: vec4<f32>,
@@ -26,17 +27,18 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32) -> VertexOutput {
-    let corners = array<vec2<f32>, 4>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(1.0, -1.0),
-        vec2<f32>(-1.0, 1.0),
+    let t = array<vec2<f32>, 4>(
+        vec2<f32>(0.0, 1.0),
         vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
     );
-    let ndc = corners[vid];
-    let uv = vec2<f32>((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5);
+    let pix = mix(u.active_bounds.xy, u.active_bounds.zw, t[vid]);
+    let uv = pix / max(u.viewport_size.xy, vec2<f32>(1.0));
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     var out: VertexOutput;
     out.position = vec4<f32>(ndc, 0.0, 1.0);
-    out.pix = uv * u.viewport_size.xy;
+    out.pix = pix;
     return out;
 }
 

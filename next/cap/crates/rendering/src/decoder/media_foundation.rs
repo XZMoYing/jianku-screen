@@ -8,7 +8,6 @@ use std::{
 };
 use tokio::sync::oneshot;
 use tracing::{info, warn};
-use windows::Win32::{Foundation::HANDLE, Graphics::Direct3D11::ID3D11Texture2D};
 
 use super::{DecodedFrame, DecoderInitResult, DecoderType, FRAME_CACHE_SIZE, VideoDecoderMessage};
 
@@ -125,10 +124,7 @@ impl DecoderHealthMonitor {
 #[derive(Clone)]
 struct CachedFrame {
     number: u32,
-    _texture: Option<ID3D11Texture2D>,
-    _shared_handle: Option<HANDLE>,
-    _y_handle: Option<HANDLE>,
-    _uv_handle: Option<HANDLE>,
+    textures: Option<Arc<cap_video_decode::FrameTextures>>,
     nv12_data: Option<Arc<cap_video_decode::NV12Data>>,
     width: u32,
     height: u32,
@@ -136,7 +132,7 @@ struct CachedFrame {
 
 impl CachedFrame {
     fn estimated_bytes(&self) -> usize {
-        let texture_bytes = self._texture.as_ref().map_or(0, |_| {
+        let texture_bytes = self.textures.as_ref().map_or(0, |_| {
             (self.width as usize)
                 .saturating_mul(self.height as usize)
                 .saturating_mul(3)
@@ -146,18 +142,19 @@ impl CachedFrame {
 
     fn to_decoded_frame(&self) -> DecodedFrame {
         let null_ptr = std::ptr::null_mut();
-        let y_handle = self._y_handle.filter(|h| h.0 != null_ptr);
-        let uv_handle = self._uv_handle.filter(|h| h.0 != null_ptr);
-        if let (Some(texture), Some(y_handle), Some(uv_handle)) =
-            (&self._texture, y_handle, uv_handle)
+        if let Some(textures) = &self.textures
+            && textures.y.handle.0 != null_ptr
+            && textures.uv.handle.0 != null_ptr
         {
-            return DecodedFrame::new_nv12_with_d3d11_texture_and_yuv_handles(
+            return DecodedFrame::new_nv12_with_d3d11_shared_planes(
                 self.width,
                 self.height,
-                texture.clone(),
-                self._shared_handle,
-                Some(y_handle),
-                Some(uv_handle),
+                textures.nv12.texture.clone(),
+                (!textures.nv12.handle.0.is_null()).then_some(textures.nv12.handle),
+                Some(textures.y.handle),
+                Some(textures.uv.handle),
+                textures.id,
+                Arc::clone(textures) as Arc<dyn std::any::Any + Send + Sync>,
             );
         }
 
@@ -171,7 +168,7 @@ impl CachedFrame {
             )
         } else {
             warn!(
-                "CachedFrame has no CPU data, creating black frame (D3D11 zero-copy not implemented)"
+                "CachedFrame has no CPU data, creating black frame (D3D11 zero-copy unavailable)"
             );
             let black_data = vec![0u8; (self.width * self.height * 3 / 2) as usize];
             DecodedFrame::new_nv12(black_data, self.width, self.height, self.width, self.width)
@@ -408,22 +405,11 @@ impl MFDecoder {
 
                             let cached = CachedFrame {
                                 number: frame_number,
-                                _texture: has_valid_zero_copy_handles
-                                    .then(|| mf_frame.textures.nv12.texture.clone()),
-                                _shared_handle: has_valid_zero_copy_handles
-                                    .then_some(mf_frame.textures.nv12.handle),
-                                _y_handle: has_valid_zero_copy_handles
-                                    .then_some(mf_frame.textures.y.handle),
-                                _uv_handle: has_valid_zero_copy_handles
-                                    .then_some(mf_frame.textures.uv.handle),
+                                textures: has_valid_zero_copy_handles.then_some(mf_frame.textures),
                                 nv12_data,
                                 width: mf_frame.width,
                                 height: mf_frame.height,
                             };
-
-                            if !has_valid_zero_copy_handles {
-                                decoder.recycle_textures(mf_frame.textures);
-                            }
 
                             last_decoded_frame = Some(frame_number);
 

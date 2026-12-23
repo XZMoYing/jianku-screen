@@ -147,7 +147,7 @@ const DEFAULT_CURSOR: CursorConfiguration = {
 	friction: 70,
 	raw: false,
 	motionBlur: 0,
-	useSvg: true,
+	useSvg: false,
 };
 
 const DEFAULT_HOTKEYS: HotkeysConfiguration = {

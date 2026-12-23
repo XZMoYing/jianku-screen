@@ -34,6 +34,7 @@ test("Windows and Linux packaging only requests the sidecars their build creates
 		);
 		assert.equal(plan.config.bundle.macOS, undefined);
 		if (platform === "win32") {
+			assert.match(plan.config.version, /-beta\./);
 			assert.equal(
 				plan.config.bundle.windows.nsis.installerIcon,
 				"icons/jianku/icon.ico",

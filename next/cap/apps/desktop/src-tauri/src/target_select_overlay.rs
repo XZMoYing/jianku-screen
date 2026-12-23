@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcut, GlobalShortcutExt};
 use tauri_specta::Event;
 use tokio::task::JoinHandle;
-use tracing::{debug, error, instrument};
+use tracing::{debug, error, info, instrument, warn};
 
 mod lifecycle;
 
@@ -154,27 +154,37 @@ pub(crate) async fn open_target_select_overlays_for_session(
 
             state.spawn(display_id, window.clone(), picker_session);
         } else if start.elapsed() < Duration::from_secs(1) {
-            if let Ok(window) = (ShowCapWindow::TargetSelectOverlay {
+            match (ShowCapWindow::TargetSelectOverlay {
                 display_id: display_id.clone(),
                 target_mode,
             })
             .show_for_picker(&app, picker_session)
             .await
             {
-                finish_created_target_select_overlay(&window, should_focus, picker_session);
+                Ok(window) => {
+                    finish_created_target_select_overlay(&window, should_focus, picker_session);
+                }
+                Err(error) => {
+                    error!(display_id = %display_id, %error, "Failed to create target select overlay");
+                }
             }
         } else {
             let app_clone = app.clone();
             let display_id_clone = display_id.clone();
             tokio::spawn(async move {
-                if let Ok(window) = (ShowCapWindow::TargetSelectOverlay {
-                    display_id: display_id_clone,
+                match (ShowCapWindow::TargetSelectOverlay {
+                    display_id: display_id_clone.clone(),
                     target_mode,
                 })
                 .show_for_picker(&app_clone, picker_session)
                 .await
                 {
-                    finish_created_target_select_overlay(&window, should_focus, picker_session);
+                    Ok(window) => {
+                        finish_created_target_select_overlay(&window, should_focus, picker_session);
+                    }
+                    Err(error) => {
+                        error!(display_id = %display_id_clone, %error, "Failed to create target select overlay");
+                    }
                 }
             });
         }
@@ -394,18 +404,39 @@ fn schedule_ready_overlay(window: &WebviewWindow, reveal: lifecycle::Reveal) {
             .unwrap_or_else(PoisonError::into_inner)
             .may_reveal(handle.label(), reveal);
         let Some(focus) = focus else {
+            debug!(
+                label = handle.label(),
+                session = reveal.session,
+                instance = reveal.instance,
+                "Target select overlay reveal skipped (not ready or superseded)"
+            );
             return;
         };
-        if !matches!(
-            crate::clean_capture::reveal_now(&handle, generation),
-            Ok(true)
-        ) {
-            return;
-        }
+        // Clear any click-through / WS_EX_LAYERED flag BEFORE showing the window on Windows
+        // so DWM/WebView2 presents the overlay immediately without a layered alpha-0 flash.
         if let Err(error) = handle.set_ignore_cursor_events(false) {
             error!(%error, "Failed to enable target picker interaction");
             hide_overlay(&handle);
             return;
+        }
+        match crate::clean_capture::reveal_now(&handle, generation) {
+            Ok(true) => {
+                info!(
+                    label = handle.label(),
+                    focus, "Revealed target select overlay"
+                );
+            }
+            Ok(false) => {
+                warn!(
+                    label = handle.label(),
+                    generation, "Target select overlay reveal blocked by clean capture guard"
+                );
+                return;
+            }
+            Err(error) => {
+                error!(label = handle.label(), %error, "Failed to reveal target select overlay");
+                return;
+            }
         }
         #[cfg(not(target_os = "macos"))]
         if focus {
@@ -422,10 +453,52 @@ fn schedule_ready_overlay(window: &WebviewWindow, reveal: lifecycle::Reveal) {
 }
 
 pub(crate) fn mark_overlay_native_ready(window: &WebviewWindow, instance: u32) {
+    info!(
+        label = window.label(),
+        instance, "Target select overlay native ready"
+    );
     mark_overlay_ready(window, instance, false);
+    #[cfg(windows)]
+    {
+        let watchdog_window = window.clone();
+        let label = window.label().to_string();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let Some(manager) = watchdog_window
+                .app_handle()
+                .try_state::<WindowFocusManager>()
+            else {
+                return;
+            };
+            let is_visible = watchdog_window.is_visible().unwrap_or(false);
+            if !is_visible && let Some(session) = manager.picker_session() {
+                let (frontend_ready, native_ready, requested) = manager
+                    .lifecycle
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .diagnostics(&label, instance);
+                if requested {
+                    warn!(
+                        label = %label,
+                        session,
+                        instance,
+                        frontend_ready,
+                        native_ready,
+                        "Windows target select overlay is still hidden 2s after native ready"
+                    );
+                }
+            }
+        });
+    }
 }
 
 fn mark_overlay_ready(window: &WebviewWindow, instance: u32, frontend: bool) {
+    if frontend {
+        info!(
+            label = window.label(),
+            instance, "Target select overlay frontend ready"
+        );
+    }
     let reveal = window
         .app_handle()
         .state::<WindowFocusManager>()

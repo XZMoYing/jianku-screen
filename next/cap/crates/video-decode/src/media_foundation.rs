@@ -1,5 +1,6 @@
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 #[cfg(target_os = "windows")]
@@ -7,7 +8,7 @@ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::core::PCSTR;
 use windows::{
     Win32::{
-        Foundation::{HANDLE, HMODULE},
+        Foundation::{CloseHandle, HANDLE, HMODULE},
         Graphics::{
             Direct3D::{
                 D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL, D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob,
@@ -17,18 +18,23 @@ use windows::{
                 D3D11_BIND_UNORDERED_ACCESS, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ,
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                 D3D11_DECODER_PROFILE_H264_VLD_NOFGT, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN,
-                D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION,
+                D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT,
+                D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
                 D3D11_SHADER_RESOURCE_VIEW_DESC1, D3D11_SHADER_RESOURCE_VIEW_DESC1_0,
                 D3D11_TEX2D_SRV1, D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC,
                 D3D11_UAV_DIMENSION_TEXTURE2D, D3D11_UNORDERED_ACCESS_VIEW_DESC,
                 D3D11_UNORDERED_ACCESS_VIEW_DESC_0, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
                 D3D11_VIDEO_DECODER_DESC, D3D11CreateDevice, ID3D11Buffer, ID3D11ComputeShader,
                 ID3D11Device, ID3D11Device3, ID3D11DeviceContext, ID3D11DeviceContext1,
-                ID3D11ShaderResourceView, ID3D11ShaderResourceView1, ID3D11Texture2D,
+                ID3D11Query, ID3D11ShaderResourceView, ID3D11ShaderResourceView1, ID3D11Texture2D,
                 ID3D11UnorderedAccessView, ID3D11VideoDevice,
             },
-            Dxgi::Common::{
-                DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
+            Dxgi::{
+                Common::{
+                    DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM,
+                    DXGI_SAMPLE_DESC,
+                },
+                DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIResource1,
             },
         },
         Media::MediaFoundation::{
@@ -67,6 +73,21 @@ impl Default for MFDecoderCapabilities {
 }
 
 static MF_CAPABILITIES: OnceLock<MFDecoderCapabilities> = OnceLock::new();
+static PREFERRED_ADAPTER_LUID: Mutex<Option<(u32, i32)>> = Mutex::new(None);
+static NEXT_FRAME_TEXTURE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Records the DXGI adapter LUID used by the active `wgpu` D3D12 device so
+/// MediaFoundation decoders create their D3D11 device on the exact same physical
+/// GPU, enabling zero-copy NT shared handle import on multi-GPU systems.
+pub fn set_preferred_adapter_luid(luid: Option<(u32, i32)>) {
+    if let Ok(mut slot) = PREFERRED_ADAPTER_LUID.lock() {
+        *slot = luid;
+    }
+}
+
+fn preferred_adapter_luid() -> Option<(u32, i32)> {
+    PREFERRED_ADAPTER_LUID.lock().ok().and_then(|slot| *slot)
+}
 
 fn query_mf_decoder_capabilities(device: &ID3D11Device) -> MFDecoderCapabilities {
     let result: Result<MFDecoderCapabilities, String> = (|| {
@@ -148,16 +169,33 @@ pub struct NV12Data {
     pub y_stride: u32,
     pub uv_stride: u32,
 }
+struct OwnedSharedHandle(HANDLE);
+
+unsafe impl Send for OwnedSharedHandle {}
+unsafe impl Sync for OwnedSharedHandle {}
+
+impl Drop for OwnedSharedHandle {
+    fn drop(&mut self) {
+        if !self.0.0.is_null() {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct FrameTexture {
     pub texture: ID3D11Texture2D,
     pub handle: HANDLE,
+    _owned_handle: Option<Arc<OwnedSharedHandle>>,
     pub width: u32,
     pub height: u32,
 }
 
 #[derive(Clone)]
 pub struct FrameTextures {
+    pub id: u64,
     pub nv12: FrameTexture,
     pub y: FrameTexture,
     pub uv: FrameTexture,
@@ -179,7 +217,7 @@ impl FrameTextures {
         )
         .map_err(|ie| format!("[NV12] {ie}"))?;
 
-        let y = create_internal_texture(
+        let y = create_shared_plane_texture(
             device,
             width,
             height,
@@ -188,7 +226,7 @@ impl FrameTextures {
         )
         .map_err(|ie| format!("[Y-plane] {ie}"))?;
 
-        let uv = create_internal_texture(
+        let uv = create_shared_plane_texture(
             device,
             width / 2,
             height / 2,
@@ -201,6 +239,7 @@ impl FrameTextures {
         let uv_uav = create_uav(device, &uv.texture, DXGI_FORMAT_R8G8_UNORM)?;
 
         Ok(Self {
+            id: NEXT_FRAME_TEXTURE_ID.fetch_add(1, Ordering::Relaxed),
             nv12,
             y,
             uv,
@@ -212,7 +251,10 @@ impl FrameTextures {
 
 #[derive(Default)]
 pub struct FramePool {
-    free: Vec<FrameTextures>,
+    // Keeping Arc<FrameTextures> in the pool ensures a texture slot is only
+    // reused once no CachedFrame, DecodedFrame, or GPU consumer still holds it,
+    // and keeps NT shared handles alive for stable D3D12 OpenSharedHandle caching.
+    slots: Vec<Arc<FrameTextures>>,
     width: u32,
     height: u32,
 }
@@ -227,23 +269,23 @@ impl FramePool {
         device: &ID3D11Device,
         width: u32,
         height: u32,
-    ) -> Result<FrameTextures, String> {
+    ) -> Result<Arc<FrameTextures>, String> {
         if self.width != width || self.height != height {
-            self.free.clear();
+            self.slots.clear();
             self.width = width;
             self.height = height;
         }
 
-        if let Some(textures) = self.free.pop() {
-            return Ok(textures);
+        if let Some(slot) = self.slots.iter().find(|slot| Arc::strong_count(slot) == 1) {
+            return Ok(Arc::clone(slot));
         }
 
-        FrameTextures::create(device, width, height)
+        let created = Arc::new(FrameTextures::create(device, width, height)?);
+        self.slots.push(Arc::clone(&created));
+        Ok(created)
     }
 
-    pub fn recycle(&mut self, textures: FrameTextures) {
-        self.free.push(textures);
-    }
+    pub fn recycle(&mut self, _textures: Arc<FrameTextures>) {}
 }
 
 #[repr(C)]
@@ -509,9 +551,96 @@ fn create_internal_texture(
     Ok(FrameTexture {
         texture,
         handle: HANDLE::default(),
+        _owned_handle: None,
         width,
         height,
     })
+}
+
+fn create_shared_plane_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+    format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+    bind: u32,
+) -> Result<FrameTexture, String> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: bind,
+        CPUAccessFlags: 0,
+        // D3D11_RESOURCE_MISC_SHARED_NTHANDLE must be paired with SHARED (or
+        // SHARED_KEYEDMUTEX) for ID3D12Device::OpenSharedHandle interop.
+        MiscFlags: (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE).0 as u32,
+    };
+
+    let shared_result: Result<FrameTexture, String> = (|| {
+        let texture = unsafe {
+            let mut tex: Option<ID3D11Texture2D> = None;
+            device
+                .CreateTexture2D(&desc, None, Some(&mut tex))
+                .map_err(|e| format!("CreateTexture2D (shared) failed: {e:?}"))?;
+            tex.ok_or("CreateTexture2D (shared) returned null")?
+        };
+        let dxgi_resource: IDXGIResource1 = texture
+            .cast()
+            .map_err(|e| format!("Cast to IDXGIResource1 failed: {e:?}"))?;
+        let handle = unsafe {
+            dxgi_resource
+                .CreateSharedHandle(
+                    None,
+                    (DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE).0,
+                    PCWSTR::null(),
+                )
+                .map_err(|e| format!("CreateSharedHandle failed: {e:?}"))?
+        };
+        if handle.0.is_null() {
+            return Err("CreateSharedHandle returned null handle".to_string());
+        }
+        Ok(FrameTexture {
+            texture,
+            handle,
+            _owned_handle: Some(Arc::new(OwnedSharedHandle(handle))),
+            width,
+            height,
+        })
+    })();
+
+    match shared_result {
+        Ok(tex) => Ok(tex),
+        Err(err) => {
+            warn!(
+                width,
+                height,
+                error = %err,
+                "D3D11 shared NT handle unavailable; falling back to non-shared plane texture"
+            );
+            create_internal_texture(device, width, height, format, bind)
+        }
+    }
+}
+
+fn create_event_query(device: &ID3D11Device) -> Option<ID3D11Query> {
+    let desc = D3D11_QUERY_DESC {
+        Query: D3D11_QUERY_EVENT,
+        MiscFlags: 0,
+    };
+    let mut query: Option<ID3D11Query> = None;
+    unsafe {
+        if let Err(err) = device.CreateQuery(&desc, Some(&mut query)) {
+            warn!(error = ?err, "Failed to create D3D11 event query; relying on Flush() only");
+            return None;
+        }
+    }
+    query
 }
 
 fn create_uav(
@@ -550,6 +679,7 @@ pub struct MediaFoundationDecoder {
     staging_height: u32,
     frame_pool: FramePool,
     plane_converter: Nv12PlaneConverter,
+    sync_query: Option<ID3D11Query>,
     capabilities: MFDecoderCapabilities,
     // COM can unload the decoder DLL, so release every COM field before its apartment shuts down.
     _init_guard: MFInitGuard,
@@ -605,6 +735,7 @@ impl MediaFoundationDecoder {
             .clone();
 
         let plane_converter = Nv12PlaneConverter::new(&d3d11_device, &d3d11_context)?;
+        let sync_query = create_event_query(&d3d11_device);
 
         if width > capabilities.max_width || height > capabilities.max_height {
             warn!(
@@ -638,6 +769,7 @@ impl MediaFoundationDecoder {
             staging_height: 0,
             frame_pool: FramePool::new(),
             plane_converter,
+            sync_query,
             capabilities,
             _init_guard: guard,
         })
@@ -750,11 +882,7 @@ impl MediaFoundationDecoder {
     }
 
     pub fn recycle_textures(&mut self, textures: Arc<FrameTextures>) {
-        if Arc::strong_count(&textures) == 1
-            && let Ok(textures) = Arc::try_unwrap(textures)
-        {
-            self.frame_pool.recycle(textures);
-        }
+        self.frame_pool.recycle(textures);
     }
 
     unsafe fn read_sample_inner(&mut self) -> Result<Option<MFDecodedFrame>, String> {
@@ -840,13 +968,40 @@ impl MediaFoundationDecoder {
                     self.width,
                     self.height,
                 )?;
+                if let Some(query) = &self.sync_query {
+                    self.d3d11_context.End(query);
+                    self.d3d11_context.Flush();
+                    let wait_start = Instant::now();
+                    let mut done: i32 = 0;
+                    while done == 0 {
+                        // windows-core treats S_FALSE (1) as Ok(()), so poll the BOOL output.
+                        if self
+                            .d3d11_context
+                            .GetData(
+                                query,
+                                Some(&mut done as *mut _ as *mut _),
+                                std::mem::size_of::<i32>() as u32,
+                                0,
+                            )
+                            .is_err()
+                        {
+                            break;
+                        }
+                        if done != 0 || wait_start.elapsed() > Duration::from_millis(500) {
+                            break;
+                        }
+                        std::thread::yield_now();
+                    }
+                } else {
+                    self.d3d11_context.Flush();
+                }
             }
         }
 
         let plane_time = plane_start.elapsed();
 
         Ok(Some(MFDecodedFrame {
-            textures: Arc::new(frame_textures),
+            textures: frame_textures,
             width: self.width,
             height: self.height,
             pts: timestamp,
@@ -890,7 +1045,8 @@ unsafe fn create_d3d11_device() -> Result<(ID3D11Device, ID3D11DeviceContext), S
 
     let mut last_error = String::new();
 
-    if let Ok(selected) = cap_d3d_adapter::select_capture_adapter(None) {
+    let preferred_luid = preferred_adapter_luid();
+    if let Ok(selected) = cap_d3d_adapter::select_capture_adapter(preferred_luid) {
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
 

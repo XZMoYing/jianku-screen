@@ -32,6 +32,8 @@ use std::sync::{
 use std::{path::PathBuf, time::Instant};
 use tokio::sync::{mpsc, watch};
 
+#[cfg(target_os = "windows")]
+pub mod adapter_luid;
 pub mod camera3d;
 mod camera3d_spring;
 pub mod composite_frame;
@@ -249,6 +251,15 @@ pub fn create_wgpu_instance_sync() -> wgpu::Instance {
 
     instance
 }
+
+#[cfg(target_os = "windows")]
+fn sync_decoder_adapter_luid(adapter: &wgpu::Adapter) {
+    let luid = adapter_luid::detect_adapter_luid_for_wgpu(adapter).map(|l| (l.low, l.high));
+    cap_video_decode::set_preferred_adapter_luid(luid);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn sync_decoder_adapter_luid(_adapter: &wgpu::Adapter) {}
 
 #[cfg(target_os = "windows")]
 fn bundled_dxc_compiler() -> wgpu::Dx12Compiler {
@@ -2125,6 +2136,7 @@ impl RenderVideoConstants {
         if shared.is_software_adapter {
             frame_pipeline::note_software_adapter_in_use();
         }
+        sync_decoder_adapter_luid(&shared.adapter);
 
         Ok(Self {
             _instance: shared.instance,
@@ -2156,6 +2168,7 @@ impl RenderVideoConstants {
         if shared.is_software_adapter {
             frame_pipeline::note_software_adapter_in_use();
         }
+        sync_decoder_adapter_luid(&shared.adapter);
         Self {
             _instance: shared.instance,
             _adapter: shared.adapter,
@@ -2297,6 +2310,7 @@ impl RenderVideoConstants {
         if is_software_adapter {
             frame_pipeline::note_software_adapter_in_use();
         }
+        sync_decoder_adapter_luid(&adapter);
 
         constants_phase.finish("returned");
         Ok(Self {

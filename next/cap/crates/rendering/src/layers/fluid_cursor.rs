@@ -17,6 +17,7 @@ pub struct FluidCursorUniforms {
     shape_state: [f32; 4],
     variant_params: [f32; 4],
     screen_bounds: [f32; 4],
+    active_bounds: [f32; 4],
     arrow_fill: [f32; 4],
     arrow_rim: [f32; 4],
     arrow_shadow: [f32; 4],
@@ -35,6 +36,7 @@ impl Default for FluidCursorUniforms {
             shape_state: [0.0, 0.0, 1.0, 0.0],
             variant_params: [0.0, -1.0, 0.0, 0.0],
             screen_bounds: [0.0, 0.0, 1920.0, 1080.0],
+            active_bounds: [0.0, 0.0, 1920.0, 1080.0],
             arrow_fill: [0.86, 0.89, 0.94, 0.95],
             arrow_rim: [1.0, 1.0, 1.0, 0.9],
             arrow_shadow: [0.0, 0.0, 0.0, 0.35],
@@ -199,28 +201,40 @@ impl FluidCursorLayer {
         let (prev_shape, shape_blend) =
             resolve_shape_transition(cursor, recording_time_ms, curr_shape);
 
+        let vw = uniforms.output_size.0 as f32;
+        let vh = uniforms.output_size.1 as f32;
+        let effective_cursor_size = cursor_size_px * click_scale;
+        let r_head = (cfg.width * dpi * 0.5).max(2.5);
+        let active_trail_count = if trail_style.is_some() { node_count } else { 0 };
+        let active_bounds = compute_active_bounds(
+            vw,
+            vh,
+            head,
+            fluid_style.is_some(),
+            effective_cursor_size,
+            r_head,
+            dpi,
+            trail_style,
+            &nodes[..active_trail_count],
+        );
+        let Some(active_bounds) = active_bounds else {
+            self.active = false;
+            return;
+        };
+
         let u = FluidCursorUniforms {
-            viewport_size: [
-                uniforms.output_size.0 as f32,
-                uniforms.output_size.1 as f32,
-                0.0,
-                0.0,
-            ],
+            viewport_size: [vw, vh, 0.0, 0.0],
             head_state: [head[0], head[1], morph, render_angle],
             geom_params: [
-                cursor_size_px * click_scale,
-                (cfg.width * dpi * 0.5).max(2.5),
+                effective_cursor_size,
+                r_head,
                 dpi,
                 if fluid_style.is_some() { 1.0 } else { 0.0 },
             ],
             style_params: [
                 cfg.opacity.clamp(0.05, 1.0),
                 cfg.glow_strength.clamp(0.0, 1.0),
-                if trail_style.is_some() {
-                    node_count as f32
-                } else {
-                    0.0
-                },
+                active_trail_count as f32,
                 cursor_opacity,
             ],
             shape_state: [
@@ -240,6 +254,7 @@ impl FluidCursorLayer {
                 0.0,
             ],
             screen_bounds: uniforms.display.target_bounds,
+            active_bounds,
             arrow_fill: fill,
             arrow_rim: rim,
             arrow_shadow: [0.0, 0.0, 0.0, 0.36],
@@ -261,6 +276,62 @@ impl FluidCursorLayer {
             pass.draw(0..4, 0..1);
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_active_bounds(
+    viewport_w: f32,
+    viewport_h: f32,
+    head: [f32; 2],
+    show_cursor: bool,
+    cursor_size: f32,
+    r_head: f32,
+    dpi: f32,
+    trail_style: Option<u32>,
+    trail_nodes: &[[f32; 4]],
+) -> Option<[f32; 4]> {
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+
+    let mut expand = |cx: f32, cy: f32, pad: f32| {
+        min_x = min_x.min(cx - pad);
+        min_y = min_y.min(cy - pad);
+        max_x = max_x.max(cx + pad);
+        max_y = max_y.max(cy + pad);
+    };
+
+    if show_cursor {
+        let cursor_pad = cursor_size * 1.6 + 14.0 * dpi;
+        expand(head[0], head[1], cursor_pad);
+    }
+
+    if trail_style.is_some() && trail_nodes.len() >= 2 {
+        let aa_trail = 0.85_f32.max(0.95 * dpi);
+        let glow_radius = (3.6 * dpi).max(r_head * 2.35);
+        let fluid_pad = if trail_style == Some(4) {
+            r_head * 0.45
+        } else {
+            0.0
+        };
+        let extra = glow_radius + aa_trail + fluid_pad + 4.0 * dpi;
+        for nd in trail_nodes {
+            expand(nd[0], nd[1], nd[2] * 1.05 + extra);
+        }
+    }
+
+    if !min_x.is_finite() || !min_y.is_finite() {
+        return None;
+    }
+
+    let clamped = [
+        min_x.max(0.0),
+        min_y.max(0.0),
+        max_x.min(viewport_w),
+        max_y.min(viewport_h),
+    ];
+    (clamped[2] > clamped[0] && clamped[3] > clamped[1]).then_some(clamped)
 }
 
 fn parse_hex(hex: &str, fallback: [f32; 4]) -> [f32; 4] {
@@ -712,6 +783,41 @@ mod tests {
                 "trail node escaped ahead of head: {node:?}"
             );
         }
+    }
+
+    #[test]
+    fn active_bounds_cover_head_and_trail_without_full_frame_draw() {
+        let nodes = [[400.0, 300.0, 6.0, 1.0], [350.0, 280.0, 4.0, 0.7]];
+        let bounds = compute_active_bounds(
+            3840.0,
+            2160.0,
+            [410.0, 305.0],
+            true,
+            28.0,
+            6.0,
+            2.0,
+            Some(4),
+            &nodes,
+        )
+        .expect("bounds should be active");
+        assert!(bounds[0] >= 0.0 && bounds[0] < 350.0);
+        assert!(bounds[1] >= 0.0 && bounds[1] < 280.0);
+        assert!(bounds[2] > 410.0 && bounds[2] < 1000.0);
+        assert!(bounds[3] > 305.0 && bounds[3] < 1000.0);
+        assert!(
+            compute_active_bounds(
+                1920.0,
+                1080.0,
+                [50.0, 50.0],
+                false,
+                28.0,
+                6.0,
+                1.0,
+                None,
+                &[]
+            )
+            .is_none()
+        );
     }
 
     #[test]

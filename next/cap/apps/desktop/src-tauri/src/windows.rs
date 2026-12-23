@@ -208,6 +208,11 @@ pub fn hide_overlay(window: &WebviewWindow) {
     if let Some(state) = window.app_handle().try_state::<WindowFocusManager>() {
         state.suspend_overlay(window.label());
     }
+    // On Windows, toggling set_ignore_cursor_events(true) sets WS_EX_LAYERED on a
+    // DwmEnableBlurBehindWindow transparent WebView2 HWND without calling
+    // SetLayeredWindowAttributes, which can leave the overlay unpainted/invisible
+    // when revealed again. Hidden windows cannot receive cursor events anyway.
+    #[cfg(not(windows))]
     let _ = window.set_ignore_cursor_events(true);
     if let Err(error) = window.hide() {
         warn!(%error, label = window.label(), "Failed to hide overlay; destroying it");
@@ -2072,9 +2077,10 @@ impl ShowCapWindow {
                 let Some(display) = scap_targets::Display::from_id(display_id) else {
                     return Err(tauri::Error::WindowNotFound);
                 };
-                let is_hovered_display = scap_targets::Display::get_containing_cursor()
-                    .map(|d| d.id())
-                    == Some(display.id());
+                let is_hovered_display = match scap_targets::Display::get_containing_cursor() {
+                    Some(cursor_display) => cursor_display.id() == display.id(),
+                    None => scap_targets::Display::primary().id() == display.id(),
+                };
 
                 let title = CapWindowId::TargetSelectOverlay {
                     display_id: display_id.clone(),
@@ -2175,6 +2181,11 @@ impl ShowCapWindow {
                     return Err(tauri::Error::WindowNotFound);
                 }
 
+                // On Windows, do not set WS_EX_LAYERED | WS_EX_TRANSPARENT while the overlay is
+                // hidden — tao implements set_ignore_cursor_events(true) by adding WS_EX_LAYERED
+                // without SetLayeredWindowAttributes, which leaves transparent WebView2 windows
+                // unpainted/invisible on reveal. The window is hidden until revealed anyway.
+                #[cfg(not(windows))]
                 if let Err(error) = window.set_ignore_cursor_events(true) {
                     hide_overlay(&window);
                     let _ = window.destroy();
@@ -2209,36 +2220,44 @@ impl ShowCapWindow {
                         warn!(display_id = %display_id, "Missing display position for target select overlay");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    let Some(logical_size) = display.logical_size() else {
-                        warn!(display_id = %display_id, "Missing display logical size for target select overlay");
-                        return Err(tauri::Error::WindowNotFound);
-                    };
                     let Some(physical_size) = display.physical_size() else {
                         warn!(display_id = %display_id, "Missing display physical size for target select overlay");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    use tauri::{LogicalSize, PhysicalPosition, PhysicalSize};
-                    let _ = window.set_size(LogicalSize::new(
-                        logical_size.width(),
-                        logical_size.height(),
-                    ));
-                    let _ = window.set_position(PhysicalPosition::new(position.x(), position.y()));
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    use tauri::{PhysicalPosition, PhysicalSize};
+                    let target_pos = PhysicalPosition::new(
+                        position.x().round() as i32,
+                        position.y().round() as i32,
+                    );
+                    let target_size = PhysicalSize::new(
+                        physical_size.width().round().max(1.0) as u32,
+                        physical_size.height().round().max(1.0) as u32,
+                    );
+                    let _ = window.set_position(target_pos);
+                    let _ = window.set_size(target_size);
+                    tokio::time::sleep(std::time::Duration::from_millis(16)).await;
 
-                    match window.inner_size() {
-                        Ok(actual_physical_size)
-                            if physical_size.width() != actual_physical_size.width as f64 =>
-                        {
-                            let _ = window.set_size(LogicalSize::new(
-                                logical_size.width(),
-                                logical_size.height(),
-                            ));
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            warn!(%err, "Failed to read target select overlay inner size");
-                        }
+                    let actual_size = window.inner_size().ok();
+                    let actual_pos = window.outer_position().ok();
+                    if actual_size != Some(target_size) || actual_pos != Some(target_pos) {
+                        warn!(
+                            display_id = %display_id,
+                            ?target_pos,
+                            ?target_size,
+                            ?actual_pos,
+                            ?actual_size,
+                            "Retrying target select overlay physical bounds placement"
+                        );
+                        let _ = window.set_position(target_pos);
+                        let _ = window.set_size(target_size);
                     }
+                    info!(
+                        label = window.label(),
+                        display_id = %display_id,
+                        ?target_pos,
+                        ?target_size,
+                        "Prepared Windows target select overlay bounds"
+                    );
                 }
 
                 app.state::<WindowFocusManager>()
@@ -2921,35 +2940,28 @@ impl ShowCapWindow {
                         warn!(screen_id = %screen_id, "Missing display position for window capture occluder");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    let Some(logical_size) = display.logical_size() else {
-                        warn!(screen_id = %screen_id, "Missing display logical size for window capture occluder");
-                        return Err(tauri::Error::WindowNotFound);
-                    };
                     let Some(physical_size) = display.physical_size() else {
                         warn!(screen_id = %screen_id, "Missing display physical size for window capture occluder");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    use tauri::{LogicalSize, PhysicalPosition};
-                    let _ = window.set_size(LogicalSize::new(
-                        logical_size.width(),
-                        logical_size.height(),
-                    ));
-                    let _ = window.set_position(PhysicalPosition::new(position.x(), position.y()));
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    use tauri::{PhysicalPosition, PhysicalSize};
+                    let target_pos = PhysicalPosition::new(
+                        position.x().round() as i32,
+                        position.y().round() as i32,
+                    );
+                    let target_size = PhysicalSize::new(
+                        physical_size.width().round().max(1.0) as u32,
+                        physical_size.height().round().max(1.0) as u32,
+                    );
+                    let _ = window.set_position(target_pos);
+                    let _ = window.set_size(target_size);
+                    tokio::time::sleep(std::time::Duration::from_millis(16)).await;
 
-                    match window.inner_size() {
-                        Ok(actual_physical_size)
-                            if physical_size.width() != actual_physical_size.width as f64 =>
-                        {
-                            let _ = window.set_size(LogicalSize::new(
-                                logical_size.width(),
-                                logical_size.height(),
-                            ));
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            warn!(%err, "Failed to read window capture occluder inner size");
-                        }
+                    if window.inner_size().ok() != Some(target_size)
+                        || window.outer_position().ok() != Some(target_pos)
+                    {
+                        let _ = window.set_position(target_pos);
+                        let _ = window.set_size(target_size);
                     }
                 }
 
@@ -3038,35 +3050,28 @@ impl ShowCapWindow {
                         warn!(display_id = %screen_id, "Missing display position for capture area overlay");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    let Some(logical_size) = display.logical_size() else {
-                        warn!(display_id = %screen_id, "Missing display logical size for capture area overlay");
-                        return Err(tauri::Error::WindowNotFound);
-                    };
                     let Some(physical_size) = display.physical_size() else {
                         warn!(display_id = %screen_id, "Missing display physical size for capture area overlay");
                         return Err(tauri::Error::WindowNotFound);
                     };
-                    use tauri::{LogicalSize, PhysicalPosition};
-                    let _ = window.set_size(LogicalSize::new(
-                        logical_size.width(),
-                        logical_size.height(),
-                    ));
-                    let _ = window.set_position(PhysicalPosition::new(position.x(), position.y()));
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    use tauri::{PhysicalPosition, PhysicalSize};
+                    let target_pos = PhysicalPosition::new(
+                        position.x().round() as i32,
+                        position.y().round() as i32,
+                    );
+                    let target_size = PhysicalSize::new(
+                        physical_size.width().round().max(1.0) as u32,
+                        physical_size.height().round().max(1.0) as u32,
+                    );
+                    let _ = window.set_position(target_pos);
+                    let _ = window.set_size(target_size);
+                    tokio::time::sleep(std::time::Duration::from_millis(16)).await;
 
-                    match window.inner_size() {
-                        Ok(actual_physical_size)
-                            if physical_size.width() != actual_physical_size.width as f64 =>
-                        {
-                            let _ = window.set_size(LogicalSize::new(
-                                logical_size.width(),
-                                logical_size.height(),
-                            ));
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            warn!(%err, "Failed to read capture area overlay inner size");
-                        }
+                    if window.inner_size().ok() != Some(target_size)
+                        || window.outer_position().ok() != Some(target_pos)
+                    {
+                        let _ = window.set_position(target_pos);
+                        let _ = window.set_size(target_size);
                     }
                 }
 

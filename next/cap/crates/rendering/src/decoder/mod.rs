@@ -82,6 +82,9 @@ pub struct SendableD3D11Texture {
     shared_handle: Option<HANDLE>,
     y_handle: Option<HANDLE>,
     uv_handle: Option<HANDLE>,
+    texture_id: u64,
+    // Keeps pooled D3D11 textures and NT shared handles alive while this frame is referenced.
+    _keepalive: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -97,6 +100,8 @@ impl SendableD3D11Texture {
             shared_handle: None,
             y_handle: None,
             uv_handle: None,
+            texture_id: 0,
+            _keepalive: None,
         }
     }
 
@@ -106,6 +111,8 @@ impl SendableD3D11Texture {
             shared_handle,
             y_handle: None,
             uv_handle: None,
+            texture_id: 0,
+            _keepalive: None,
         }
     }
 
@@ -120,6 +127,26 @@ impl SendableD3D11Texture {
             shared_handle,
             y_handle,
             uv_handle,
+            texture_id: 0,
+            _keepalive: None,
+        }
+    }
+
+    pub fn new_with_shared_planes(
+        texture: ID3D11Texture2D,
+        shared_handle: Option<HANDLE>,
+        y_handle: Option<HANDLE>,
+        uv_handle: Option<HANDLE>,
+        texture_id: u64,
+        keepalive: Arc<dyn std::any::Any + Send + Sync>,
+    ) -> Self {
+        Self {
+            texture,
+            shared_handle,
+            y_handle,
+            uv_handle,
+            texture_id,
+            _keepalive: Some(keepalive),
         }
     }
 
@@ -137,6 +164,10 @@ impl SendableD3D11Texture {
 
     pub fn uv_handle(&self) -> Option<HANDLE> {
         self.uv_handle
+    }
+
+    pub fn texture_id(&self) -> u64 {
+        self.texture_id
     }
 }
 
@@ -463,9 +494,48 @@ impl DecodedFrame {
     }
 
     #[cfg(target_os = "windows")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_nv12_with_d3d11_shared_planes(
+        width: u32,
+        height: u32,
+        texture: ID3D11Texture2D,
+        shared_handle: Option<HANDLE>,
+        y_handle: Option<HANDLE>,
+        uv_handle: Option<HANDLE>,
+        texture_id: u64,
+        keepalive: Arc<dyn std::any::Any + Send + Sync>,
+    ) -> Self {
+        Self {
+            data: Arc::new(Vec::new()),
+            width,
+            height,
+            format: PixelFormat::Nv12,
+            y_stride: width,
+            uv_stride: width,
+            #[cfg(target_os = "macos")]
+            image_buf_backing: None,
+            d3d11_texture_backing: Some(Arc::new(SendableD3D11Texture::new_with_shared_planes(
+                texture,
+                shared_handle,
+                y_handle,
+                uv_handle,
+                texture_id,
+                keepalive,
+            ))),
+        }
+    }
+
+    #[cfg(target_os = "windows")]
     #[allow(clippy::redundant_closure)]
     pub fn d3d11_texture_backing(&self) -> Option<&ID3D11Texture2D> {
         self.d3d11_texture_backing.as_ref().map(|b| b.inner())
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn d3d11_texture_id(&self) -> u64 {
+        self.d3d11_texture_backing
+            .as_ref()
+            .map_or(0, |b| b.texture_id())
     }
 
     #[cfg(target_os = "windows")]

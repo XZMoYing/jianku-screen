@@ -14,6 +14,8 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { jiankuBuildConfiguration } from "./jianku-config.mjs";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const desktop = path.join(root, "apps/desktop");
 
@@ -69,13 +71,7 @@ export function packageMacDmg(profile = "release", targetTriple = null) {
 	if (process.platform !== "darwin") {
 		throw new Error("DMG packaging is only supported on macOS");
 	}
-	const conf = JSON.parse(
-		readFileSync(
-			path.join(desktop, "src-tauri/tauri.jianku.conf.json"),
-			"utf8",
-		),
-	);
-	const version = conf.version ?? "0.2.0";
+	const version = jiankuBuildConfiguration("darwin").config.version ?? "0.2.0";
 	const arch = targetTriple
 		? targetTriple.startsWith("aarch64")
 			? "arm64"

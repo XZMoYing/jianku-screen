@@ -1299,7 +1299,9 @@ impl Default for CursorConfiguration {
             // Matches default_screen_motion_blur (the editor drives both
             // fields with one slider, and load() re-couples them).
             motion_blur: 1.0,
-            use_svg: true,
+            // Default to the real captured OS cursor bitmaps on both macOS and
+            // Windows; users can opt into SVG redraws or explicit families.
+            use_svg: false,
             rotation_amount: Self::default_rotation_amount(),
             base_rotation: 0.0,
             click_spring: None,

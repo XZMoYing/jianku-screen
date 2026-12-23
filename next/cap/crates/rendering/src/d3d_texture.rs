@@ -41,8 +41,9 @@ mod windows_impl {
             Foundation::HANDLE,
             Graphics::{
                 Direct3D11::{
-                    D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-                    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11Texture2D,
+                    D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_SHARED,
+                    D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+                    ID3D11Device, ID3D11Texture2D,
                 },
                 Dxgi::Common::{
                     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12,
@@ -128,7 +129,8 @@ mod windows_impl {
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
                 CPUAccessFlags: 0,
-                MiscFlags: D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0 as u32,
+                MiscFlags: (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE).0
+                    as u32,
             };
 
             let texture = unsafe {
@@ -280,14 +282,21 @@ mod windows_impl {
         result
     }
 
-    pub struct D3D11WgpuInterop {
-        cached_width: u32,
-        cached_height: u32,
-        y_wgpu_texture: Option<wgpu::Texture>,
-        uv_wgpu_texture: Option<wgpu::Texture>,
-        last_y_handle: Option<isize>,
-        last_uv_handle: Option<isize>,
+    struct CachedSharedPlanes {
+        texture_id: u64,
+        y_handle: isize,
+        uv_handle: isize,
+        width: u32,
+        height: u32,
+        y_texture: wgpu::Texture,
+        uv_texture: wgpu::Texture,
     }
+
+    pub struct D3D11WgpuInterop {
+        cached: Vec<CachedSharedPlanes>,
+    }
+
+    const MAX_CACHED_SHARED_PLANES: usize = 64;
 
     unsafe impl Send for D3D11WgpuInterop {}
     unsafe impl Sync for D3D11WgpuInterop {}
@@ -300,14 +309,7 @@ mod windows_impl {
 
     impl D3D11WgpuInterop {
         pub fn new() -> Self {
-            Self {
-                cached_width: 0,
-                cached_height: 0,
-                y_wgpu_texture: None,
-                uv_wgpu_texture: None,
-                last_y_handle: None,
-                last_uv_handle: None,
-            }
+            Self { cached: Vec::new() }
         }
 
         pub fn import_nv12_planes(
@@ -318,58 +320,81 @@ mod windows_impl {
             width: u32,
             height: u32,
         ) -> Result<(&wgpu::Texture, &wgpu::Texture), D3DTextureError> {
+            self.import_nv12_planes_cached(device, 0, y_handle, uv_handle, width, height)
+        }
+
+        pub fn import_nv12_planes_cached(
+            &mut self,
+            device: &wgpu::Device,
+            texture_id: u64,
+            y_handle: HANDLE,
+            uv_handle: HANDLE,
+            width: u32,
+            height: u32,
+        ) -> Result<(&wgpu::Texture, &wgpu::Texture), D3DTextureError> {
             let y_handle_value = y_handle.0 as isize;
             let uv_handle_value = uv_handle.0 as isize;
 
-            let need_recreate = self.cached_width != width
-                || self.cached_height != height
-                || self.last_y_handle != Some(y_handle_value)
-                || self.last_uv_handle != Some(uv_handle_value)
-                || self.y_wgpu_texture.is_none()
-                || self.uv_wgpu_texture.is_none();
-
-            if need_recreate {
-                self.y_wgpu_texture = Some(import_d3d11_texture_to_wgpu(
-                    device,
-                    y_handle,
-                    wgpu::TextureFormat::R8Unorm,
-                    width,
-                    height,
-                    Some("D3D11 Y Plane Zero-Copy"),
-                )?);
-
-                self.uv_wgpu_texture = Some(import_d3d11_texture_to_wgpu(
-                    device,
-                    uv_handle,
-                    wgpu::TextureFormat::Rg8Unorm,
-                    width / 2,
-                    height / 2,
-                    Some("D3D11 UV Plane Zero-Copy"),
-                )?);
-
-                self.cached_width = width;
-                self.cached_height = height;
-                self.last_y_handle = Some(y_handle_value);
-                self.last_uv_handle = Some(uv_handle_value);
-
-                tracing::debug!(
-                    width = width,
-                    height = height,
-                    "Created zero-copy NV12 textures from D3D11 shared handles"
-                );
+            if let Some(pos) = self.cached.iter().position(|entry| {
+                entry.texture_id == texture_id
+                    && entry.y_handle == y_handle_value
+                    && entry.uv_handle == uv_handle_value
+                    && entry.width == width
+                    && entry.height == height
+            }) {
+                let last = self.cached.len() - 1;
+                if pos != last {
+                    self.cached.swap(pos, last);
+                }
+                let entry = self.cached.last().unwrap();
+                return Ok((&entry.y_texture, &entry.uv_texture));
             }
 
-            Ok((
-                self.y_wgpu_texture.as_ref().unwrap(),
-                self.uv_wgpu_texture.as_ref().unwrap(),
-            ))
+            let y_texture = import_d3d11_texture_to_wgpu(
+                device,
+                y_handle,
+                wgpu::TextureFormat::R8Unorm,
+                width,
+                height,
+                Some("D3D11 Y Plane Zero-Copy"),
+            )?;
+
+            let uv_texture = import_d3d11_texture_to_wgpu(
+                device,
+                uv_handle,
+                wgpu::TextureFormat::Rg8Unorm,
+                width / 2,
+                height / 2,
+                Some("D3D11 UV Plane Zero-Copy"),
+            )?;
+
+            if self.cached.len() >= MAX_CACHED_SHARED_PLANES {
+                self.cached.remove(0);
+            }
+            self.cached.push(CachedSharedPlanes {
+                texture_id,
+                y_handle: y_handle_value,
+                uv_handle: uv_handle_value,
+                width,
+                height,
+                y_texture,
+                uv_texture,
+            });
+
+            tracing::debug!(
+                texture_id,
+                width,
+                height,
+                cached_slots = self.cached.len(),
+                "Imported and cached zero-copy NV12 textures from D3D11 shared handles"
+            );
+
+            let entry = self.cached.last().unwrap();
+            Ok((&entry.y_texture, &entry.uv_texture))
         }
 
         pub fn invalidate(&mut self) {
-            self.y_wgpu_texture = None;
-            self.uv_wgpu_texture = None;
-            self.last_y_handle = None;
-            self.last_uv_handle = None;
+            self.cached.clear();
         }
     }
 }

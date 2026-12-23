@@ -1162,18 +1162,18 @@ impl YuvToRgbaConverter {
             self.d3d11_staging_height = height;
         }
 
-        let staging_texture = self.d3d11_staging_texture.as_ref().ok_or_else(|| {
+        let staging_texture = self.d3d11_staging_texture.clone().ok_or_else(|| {
             YuvConversionError::D3D11Error("D3D11 staging texture not initialized".to_string())
         })?;
 
         unsafe {
-            d3d11_context.CopyResource(staging_texture, nv12_texture);
+            d3d11_context.CopyResource(&staging_texture, nv12_texture);
         }
 
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         unsafe {
             d3d11_context
-                .Map(staging_texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .Map(&staging_texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                 .map_err(|e| YuvConversionError::D3D11Error(format!("Map failed: {e:?}")))?;
         }
 
@@ -1183,49 +1183,43 @@ impl YuvToRgbaConverter {
         let y_size = (y_stride * height) as usize;
         let uv_size = (uv_stride * height / 2) as usize;
 
-        let (y_data_vec, uv_data_vec) = unsafe {
+        self.swap_output_buffer();
+
+        let upload_result = unsafe {
             let y_data = std::slice::from_raw_parts(mapped.pData as *const u8, y_size);
             let uv_data =
                 std::slice::from_raw_parts((mapped.pData as *const u8).add(y_size), uv_size);
-            (y_data.to_vec(), uv_data.to_vec())
+
+            upload_plane_with_stride(queue, &self.y_texture, y_data, width, height, y_stride, "Y")
+                .map(|()| {
+                    let half_height = height / 2;
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.uv_texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        uv_data,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(uv_stride),
+                            rows_per_image: Some(half_height),
+                        },
+                        wgpu::Extent3d {
+                            width: width / 2,
+                            height: half_height,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                })
         };
 
         unsafe {
-            d3d11_context.Unmap(staging_texture, 0);
+            d3d11_context.Unmap(&staging_texture, 0);
         }
 
-        self.swap_output_buffer();
-
-        upload_plane_with_stride(
-            queue,
-            &self.y_texture,
-            &y_data_vec,
-            width,
-            height,
-            y_stride,
-            "Y",
-        )?;
-
-        let half_height = height / 2;
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.uv_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &uv_data_vec,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(uv_stride),
-                rows_per_image: Some(half_height),
-            },
-            wgpu::Extent3d {
-                width: width / 2,
-                height: half_height,
-                depth_or_array_layers: 1,
-            },
-        );
+        upload_result?;
 
         let bind_group = wgpu_device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("NV12 D3D11 Converter Bind Group"),
@@ -1275,6 +1269,23 @@ impl YuvToRgbaConverter {
         width: u32,
         height: u32,
     ) -> Result<&wgpu::TextureView, YuvConversionError> {
+        self.convert_nv12_from_d3d11_shared_handles_cached(
+            device, queue, 0, y_handle, uv_handle, width, height,
+        )
+    }
+
+    #[cfg(target_os = "windows")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn convert_nv12_from_d3d11_shared_handles_cached(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_id: u64,
+        y_handle: windows::Win32::Foundation::HANDLE,
+        uv_handle: windows::Win32::Foundation::HANDLE,
+        width: u32,
+        height: u32,
+    ) -> Result<&wgpu::TextureView, YuvConversionError> {
         if self.zero_copy_failed {
             return Err(YuvConversionError::D3D11Error(
                 "D3D11 zero-copy path disabled after prior failure".to_string(),
@@ -1289,14 +1300,15 @@ impl YuvToRgbaConverter {
 
         let (y_wgpu_texture, uv_wgpu_texture) = match self
             .d3d11_interop
-            .import_nv12_planes(device, y_handle, uv_handle, width, height)
+            .import_nv12_planes_cached(device, texture_id, y_handle, uv_handle, width, height)
         {
             Ok(textures) => textures,
             Err(err) => {
-                tracing::debug!(
+                tracing::warn!(
                     error = %err,
-                    width = width,
-                    height = height,
+                    texture_id,
+                    width,
+                    height,
                     "Zero-copy D3D11 texture import failed, disabling zero-copy path"
                 );
                 self.zero_copy_failed = true;

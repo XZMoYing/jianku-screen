@@ -429,9 +429,10 @@ impl DisplayLayer {
                             )
                             && self
                                 .yuv_converter
-                                .convert_nv12_from_d3d11_shared_handles(
+                                .convert_nv12_from_d3d11_shared_handles_cached(
                                     device,
                                     queue,
+                                    screen_frame.d3d11_texture_id(),
                                     y_handle,
                                     uv_handle,
                                     actual_width,
@@ -734,9 +735,10 @@ impl DisplayLayer {
                             )
                             && self
                                 .yuv_converter
-                                .convert_nv12_from_d3d11_shared_handles(
+                                .convert_nv12_from_d3d11_shared_handles_cached(
                                     device,
                                     queue,
+                                    screen_frame.d3d11_texture_id(),
                                     y_handle,
                                     uv_handle,
                                     actual_width,

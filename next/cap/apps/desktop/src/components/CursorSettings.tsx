@@ -434,7 +434,7 @@ export function CursorSettings(props: {
 				{number("动态模糊", "motionBlur", 0, 100, 1, 100, "%")}
 				<Field inline name={localize("高质量矢量光标")}>
 					<Toggle
-						checked={props.cursor.useSvg ?? true}
+						checked={props.cursor.useSvg ?? false}
 						onChange={(useSvg) => props.onChange({ useSvg })}
 					/>
 				</Field>

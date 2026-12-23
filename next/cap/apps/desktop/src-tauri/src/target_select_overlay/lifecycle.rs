@@ -148,6 +148,16 @@ impl Lifecycle {
                 .then_some(window.focus)
         })
     }
+
+    #[cfg(windows)]
+    pub fn diagnostics(&self, label: &str, instance: u32) -> (bool, bool, bool) {
+        self.windows
+            .get(label)
+            .filter(|window| window.instance == instance)
+            .map_or((false, false, false), |window| {
+                (window.frontend_ready, window.native_ready, window.requested)
+            })
+    }
 }
 
 #[cfg(test)]
