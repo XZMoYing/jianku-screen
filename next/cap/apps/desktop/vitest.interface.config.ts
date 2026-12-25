@@ -13,6 +13,7 @@ export default defineConfig({
 	test: {
 		environment: "jsdom",
 		include: [
+			"src/components/shortcut-wizard.test.tsx",
 			"src/routes/editor/timeline-clipboard.test.ts",
 			"src/components/interface-controls.test.tsx",
 			"src/components/device-choice-controls.test.tsx",

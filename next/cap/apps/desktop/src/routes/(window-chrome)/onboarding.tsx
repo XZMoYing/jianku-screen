@@ -64,6 +64,7 @@ import IconSparkles from "~icons/lucide/sparkles";
 import IconTerminal from "~icons/lucide/terminal";
 import IconVolume2 from "~icons/lucide/volume-2";
 import IconVolumeX from "~icons/lucide/volume-x";
+import { HotkeySettings } from "./settings/hotkeys";
 
 type StagePhase = "film" | "handoff" | "card";
 type WizardStepId =
@@ -71,6 +72,7 @@ type WizardStepId =
 	| "appearance"
 	| "permissions"
 	| "cursor"
+	| "shortcuts"
 	| "cli"
 	| "agents"
 	| "done";
@@ -94,6 +96,7 @@ const WIZARD_STEPS: ReadonlyArray<{ id: WizardStepId; label: string }> = [
 	{ id: "appearance", label: "外观" },
 	{ id: "permissions", label: "权限" },
 	{ id: "cursor", label: "光标" },
+	{ id: "shortcuts", label: "快捷键" },
 	{ id: "cli", label: "命令行" },
 	{ id: "agents", label: "AI Agent" },
 	{ id: "done", label: "完成" },
@@ -856,7 +859,13 @@ export default function OnboardingPage() {
 				return;
 			}
 			const tag = (e.target as HTMLElement | null)?.tagName;
-			if (tag === "INPUT" || tag === "TEXTAREA") return;
+			if (
+				e.defaultPrevented ||
+				currentStep().id === "shortcuts" ||
+				tag === "INPUT" ||
+				tag === "TEXTAREA"
+			)
+				return;
 			if (e.key === "ArrowRight") {
 				e.preventDefault();
 				goToStep(stepIndex() + 1);
@@ -1228,6 +1237,14 @@ export default function OnboardingPage() {
 													</div>
 												</Show>
 
+												<Show when={currentStep().id === "shortcuts"}>
+													<div class="jk-wizard-head">
+														<h2>{localize("快捷键")}</h2>
+													</div>
+													<div class="min-h-0 flex-1 overflow-y-auto">
+														<HotkeySettings wizard />
+													</div>
+												</Show>
 												<Show when={currentStep().id === "cli"}>
 													<div class="jk-wizard-head">
 														<IconTerminal class="size-4 text-[var(--jk-primary)]" />
@@ -1597,6 +1614,17 @@ function WizardIllustration(props: {
 				</div>
 			</Show>
 
+			<Show when={props.step === "shortcuts"}>
+				<div class="flex items-center gap-2 text-2xl font-semibold">
+					<For each={["J", "K", "L"]}>
+						{(key) => (
+							<kbd class="grid size-12 place-items-center rounded-xl border border-[var(--jk-line)] bg-[var(--jk-paper)] text-[var(--jk-ink)] shadow-sm">
+								{key}
+							</kbd>
+						)}
+					</For>
+				</div>
+			</Show>
 			<Show when={props.step === "cli"}>
 				<div
 					class="jk-diag-terminal"

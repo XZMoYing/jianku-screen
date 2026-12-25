@@ -46,18 +46,24 @@ const ACTION_TEXT = {
 	screenshotArea: "Screenshot area picker",
 } satisfies { [K in HotkeyAction]?: string };
 
-export default function () {
+export default function HotkeyPage() {
+	return <HotkeySettings />;
+}
+
+export function HotkeySettings(props: { wizard?: boolean }) {
 	const [store] = createResource(() => hotkeysStore.get());
 
 	return (
 		<Show when={store.state === "ready" && ([store()] as const)}>
-			{(store) => <Inner initialStore={store()[0] ?? null} />}
+			{(store) => (
+				<Inner wizard={props.wizard} initialStore={store()[0] ?? null} />
+			)}
 		</Show>
 	);
 }
 
 const MODIFIER_KEYS = new Set(["Meta", "Shift", "Control", "Alt"]);
-function Inner(props: { initialStore: HotkeysStore | null }) {
+function Inner(props: { initialStore: HotkeysStore | null; wizard?: boolean }) {
 	const [hotkeys, setHotkeys] = createStore<{
 		[K in HotkeyAction]?: Hotkey;
 	}>(props.initialStore?.hotkeys ?? {});
@@ -145,8 +151,13 @@ function Inner(props: { initialStore: HotkeysStore | null }) {
 
 	return (
 		<div class="cap-settings-page flex flex-col h-full custom-scroll">
-			<SettingsPageContent>
-				<EditorShortcutSettings globalBindings={committedBindings()} />
+			<SettingsPageContent
+				class={props.wizard ? "!px-0 !py-2 !space-y-3" : undefined}
+			>
+				<EditorShortcutSettings
+					compact={props.wizard}
+					globalBindings={committedBindings()}
+				/>
 				<Section
 					title={localize("Shortcuts")}
 					description={localize(

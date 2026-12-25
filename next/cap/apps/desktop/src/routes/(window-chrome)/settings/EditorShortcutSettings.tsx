@@ -28,8 +28,12 @@ const presets: { id: EditorKeyPreset; name: string }[] = [
 ];
 const commandIds = Object.keys(editorCommandLabels) as EditorCommand[];
 
-export function EditorShortcutSettings(props: { globalBindings: Hotkey[] }) {
+export function EditorShortcutSettings(props: {
+	globalBindings: Hotkey[];
+	compact?: boolean;
+}) {
 	const settings = editorKeymapStore.createQuery();
+	const [expanded, setExpanded] = createSignal(!props.compact);
 	const mac = ostype() === "macos";
 	const [listening, setListening] = createSignal<EditorCommand>();
 	const [saving, setSaving] = createSignal(false);
@@ -145,11 +149,21 @@ export function EditorShortcutSettings(props: { globalBindings: Hotkey[] }) {
 								)}
 							</For>
 						</MotionGroup>
-						<p role="status" class="min-h-5 text-xs text-gray-11">
+						<Show when={props.compact}>
+							<button
+								type="button"
+								class="ml-2 text-xs text-[var(--jk-primary)]"
+								aria-expanded={expanded()}
+								onClick={() => setExpanded(!expanded())}
+							>
+								{localize(expanded() ? "收起键位" : "自定义键位")}
+							</button>
+						</Show>
+						<p role="status" class="text-xs text-gray-11">
 							{message() ||
 								(listening() && localize("按下组合键，按 Esc 取消"))}
 						</p>
-						<div class="divide-y divide-gray-3">
+						<div hidden={!expanded()} class="divide-y divide-gray-3">
 							<For each={commandIds}>
 								{(command) => {
 									const override = () =>
