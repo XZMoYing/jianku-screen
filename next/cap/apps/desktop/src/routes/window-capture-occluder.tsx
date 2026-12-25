@@ -1,17 +1,9 @@
-import { getAllWindows } from "@tauri-apps/api/window";
 import { Show, Suspense } from "solid-js";
-import { isCameraWindowLabel } from "~/utils/camera-window";
+
 import { createCurrentRecordingQuery } from "~/utils/queries";
 
 export default function () {
 	const currentRecording = createCurrentRecordingQuery();
-
-	getAllWindows().then((w) =>
-		w.forEach((w) => {
-			if (isCameraWindowLabel(w.label) || w.label === "in-progress-recording")
-				w.setFocus();
-		}),
-	);
 
 	const bounds = () => {
 		if (!currentRecording.data) return;
@@ -28,16 +20,6 @@ export default function () {
 		<Suspense>
 			<Show when={bounds()}>
 				{(bounds) => {
-					getAllWindows().then((w) =>
-						w.forEach((w) => {
-							if (
-								isCameraWindowLabel(w.label) ||
-								w.label === "in-progress-recording"
-							)
-								w.setFocus();
-						}),
-					);
-
 					return (
 						<div class="size-full absolute inset-0 *:absolute *:bg-black/50 *:pointer-events-none">
 							{(() => {

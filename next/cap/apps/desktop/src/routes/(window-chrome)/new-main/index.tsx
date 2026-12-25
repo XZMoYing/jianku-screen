@@ -1932,10 +1932,6 @@ function Page() {
 			void revealRecordingWindow();
 	});
 
-	const handleMouseEnter = () => {
-		void revealRecordingWindow();
-	};
-
 	const [displayMenuOpen, setDisplayMenuOpen] = createSignal(false);
 	const [windowMenuOpen, setWindowMenuOpen] = createSignal(false);
 	const [recordingsMenuOpen, setRecordingsMenuOpen] = createSignal(false);
@@ -2993,7 +2989,7 @@ function Page() {
 	onCleanup(() => startSignInCleanup.then((cb) => cb()));
 
 	return (
-		<div onMouseEnter={handleMouseEnter} class="jianku-workspace relative">
+		<div class="jianku-workspace relative">
 			<Show when={cleanCapture.data?.phase === "awaitingShortcut"}>
 				<div
 					class="absolute inset-0 z-50 flex flex-col justify-center gap-4 p-5 bg-gray-2"
@@ -3035,14 +3031,10 @@ function Page() {
 				<div
 					class={cx(
 						"flex flex-1 items-center gap-2 pr-3.5 text-xs text-[var(--jk-muted)]",
-						ostype() === "macos" ? "pl-[78px]" : "pl-4",
+						"pl-4",
 					)}
-					data-tauri-drag-region
 				>
-					<div
-						class="flex items-center gap-2 text-[13px] font-semibold text-[var(--jk-ink)]"
-						data-tauri-drag-region
-					>
+					<div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--jk-ink)]">
 						<span class="jk-brand-glyph flex size-5 items-center justify-center text-[var(--jk-needle)]">
 							<svg
 								viewBox="0 0 24 24"
@@ -3060,9 +3052,9 @@ function Page() {
 								</g>
 							</svg>
 						</span>
-						<span data-tauri-drag-region>{localize("简库镜传 Next")}</span>
+						<span>{localize("简库镜传 Next")}</span>
 					</div>
-					<span class="flex-1" data-tauri-drag-region />
+					<span class="flex-1" />
 					<LeicaSeedDots />
 					<LeicaThemeToggle />
 					<MainWindowPinButton />

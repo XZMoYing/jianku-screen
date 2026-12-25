@@ -47,7 +47,7 @@ export default function (props: RouteSectionProps) {
 	const isSettings = () => location.pathname.startsWith("/settings");
 
 	createEffect(() => {
-		if (isOnboarding() || isSettings()) return;
+		if (location.pathname === "/" || isOnboarding() || isSettings()) return;
 		void applyMacOSWindowMaterial("panel").catch((error) => {
 			console.error("Failed to apply macOS window material:", error);
 		});
@@ -61,7 +61,11 @@ export default function (props: RouteSectionProps) {
 					isOnboarding()
 						? "jk-onboarding-window-root"
 						: "divide-y divide-gray-5 bg-gray-1",
-					isMacOS && !isOnboarding() && !isSettings() && "rounded-[16px]",
+					isMacOS &&
+						location.pathname !== "/" &&
+						!isOnboarding() &&
+						!isSettings() &&
+						"rounded-[16px]",
 				)}
 			>
 				{!isOnboarding() && !isSettings() && <Header />}
@@ -107,10 +111,10 @@ function Header() {
 				"cap-window-header jk-window-titlebar flex items-center min-w-0 w-full h-[42px] select-none shrink-0",
 				isWindows ? "flex-row" : "flex-row-reverse",
 			)}
-			data-tauri-drag-region
+			data-tauri-drag-region={isMain() ? undefined : true}
 		>
 			{ctx.state()?.items}
-			{isWindows && (
+			{isWindows && !isMain() && (
 				<CaptionControlsWindows11
 					class="ml-auto!"
 					maximizable={ctx.state()?.onMaximize ? true : undefined}
@@ -118,7 +122,7 @@ function Header() {
 					onMaximize={ctx.state()?.onMaximize}
 				/>
 			)}
-			{((isMacOS && !isSettings() && !isMain()) || isLinux) && (
+			{((isMacOS && !isSettings() && !isMain()) || (isLinux && !isMain())) && (
 				<CaptionControlsMacOS
 					class="mr-auto! ml-3"
 					showMinimize={isMain()}

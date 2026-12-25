@@ -1355,14 +1355,13 @@ impl CapWindowId {
     }
 
     pub fn uses_native_window_frame(&self) -> bool {
-        matches!(self, Self::Settings)
+        matches!(self, Self::Main | Self::Settings)
     }
 
     pub fn is_transparent(&self) -> bool {
         matches!(
             self,
-            Self::Main
-                | Self::Onboarding
+            Self::Onboarding
                 | Self::Camera
                 | Self::WindowCaptureOccluder { .. }
                 | Self::CaptureArea
@@ -1387,7 +1386,7 @@ impl CapWindowId {
             Self::Editor { .. } | Self::ScreenshotEditor { .. } => {
                 Some(Some(LogicalPosition::new(20.0, 32.0)))
             }
-            Self::Main => Some(Some(LogicalPosition::new(16.0, 18.0))),
+            Self::Main => None,
             Self::Settings
             | Self::Camera
             | Self::Onboarding
@@ -1967,7 +1966,7 @@ impl ShowCapWindow {
                     .always_on_top(always_on_top)
                     .visible_on_all_workspaces(false)
                     .content_protected(should_protect)
-                    .transparent(true)
+                    .transparent(false)
                     .visible(false)
                     .initialization_script(format!(
                         "
@@ -2031,8 +2030,6 @@ impl ShowCapWindow {
                             });
 
                             let _ = window.set_position(main_position);
-
-                            crate::platform::apply_squircle_corners(&window, 16.0);
 
                             crate::permissions::schedule_macos_dock_visibility_sync(&app);
                         }
@@ -4339,6 +4336,16 @@ mod content_window_tests {
         assert!(frame.y >= area.y + 16.0);
         assert!(frame.x + frame.width <= area.x + area.width - 16.0);
         assert!(frame.y + frame.height <= area.y + area.height - 16.0);
+    }
+
+    #[test]
+    fn desktop_window_frames_are_native() {
+        for id in [CapWindowId::Main, CapWindowId::Settings] {
+            assert!(id.uses_native_window_frame());
+            assert!(!id.is_transparent());
+            #[cfg(target_os = "macos")]
+            assert!(id.traffic_lights_position().is_none());
+        }
     }
 
     #[test]
