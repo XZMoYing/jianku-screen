@@ -1,5 +1,7 @@
 # 2026-10-27：完整中文与跨平台无人值守队列
 
+2026-12-25 窗口与截图专项已实现并本地验证。主窗采用原生边框并移除悬停抢焦，激活向导加入快捷键，截图接入光标采集、共用静态画面配置与区域马赛克和模糊。窗口实机层级、系统光标采集和跨平台打包仍待验。见[本轮日志](session-20261225-window-screenshot.md)。
+
 2026-12-04 已更新新版界面的 Logo 配色和打包资产。双画框与折带改用石墨灰，左框内沿用朱红，底板用暖白。深浅底的 16px／32px 预览、1024px 透明轮廓、打包图标复现和无人值守基线检查均通过。下次打包时生效。见 [品牌资产记录](../../assets/branding/jianku-next-branding.md)。
 
 2026-12-01 alpha.125（`2026.125.0`，冻结 `aaf1778`，标签 `next-v0.2.0-alpha.125-candidate`）已由 `JiankuLocalSign` 固定签名安装并后台启动，alpha.124 保留为回滚（`/Applications/.jianku-next-update-sMdRUR/previous.app`）。本版彻底重写主界面预览舞台（移除 WKWebView 下易坍缩的 `container-type: size` 与 `cqw/cqh`，静息态使用原生 PNG Blob `<img>`）、修复设备与声音长名称左侧截断并加右侧渐隐遮罩、汉化「添加轨道」悬浮默认提示、新增剪映专业版同款 `⌘C/⌘V` 元素复制粘贴与 `⌘⇧C/⌘⇧V` 属性批量粘贴、为主视频轨新增虚拟化画面缩略图条+音频波形、为缩放（13 套）与 3D 运镜（12 套）新增可视化 SVG 动画曲线选择器并完整保留 GPU 动态模糊适配，同时优化编辑页全屏预览进入/退出卡顿。config 3/3、hygiene 4/4、本地化 0 错配、`tsc` 0 错误、DOM 357/357、`timeline-clipboard` 5/5、`three-d` 95/95、`preview-fullscreen` 8/8、Rust `zoom_spring` 曲线与动态模糊单测、`export_typescript_bindings` 与严格验签/六二进制一致全部通过。证据 `next/verification/2026-12-01-alpha125-preview-rewrite-filmstrip-clipboard-curves/`。
