@@ -124,7 +124,7 @@ export function AnnotationConfigBar() {
 											)}
 											onClick={() => update("maskType", "pixelate")}
 										>
-											{localize("Pixelate")}
+											{localize("马赛克")}
 										</button>
 									</div>
 								</ConfigItem>

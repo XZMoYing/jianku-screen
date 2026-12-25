@@ -1,5 +1,7 @@
 import type { Annotation, ProjectConfiguration } from "~/utils/tauri";
 import { getArrowHeadPoints } from "./arrow";
+import { getImageRect } from "./layout";
+import { applyMaskAnnotations } from "./masks";
 
 const hasNoVisibleBackground = (source: {
 	type: string;
@@ -96,115 +98,6 @@ const drawAnnotations = (
 	}
 };
 
-const blurRegion = (
-	ctx: CanvasRenderingContext2D,
-	source: HTMLCanvasElement,
-	startX: number,
-	startY: number,
-	regionWidth: number,
-	regionHeight: number,
-	level: number,
-) => {
-	const scale = Math.max(2, Math.round(level / 4));
-	const temp = document.createElement("canvas");
-	temp.width = Math.max(1, Math.floor(regionWidth / scale));
-	temp.height = Math.max(1, Math.floor(regionHeight / scale));
-	const tempCtx = temp.getContext("2d");
-	if (!tempCtx) return;
-
-	tempCtx.imageSmoothingEnabled = true;
-	tempCtx.drawImage(
-		source,
-		startX,
-		startY,
-		regionWidth,
-		regionHeight,
-		0,
-		0,
-		temp.width,
-		temp.height,
-	);
-
-	ctx.drawImage(
-		temp,
-		0,
-		0,
-		temp.width,
-		temp.height,
-		startX,
-		startY,
-		regionWidth,
-		regionHeight,
-	);
-};
-
-const applyMaskAnnotations = (
-	ctx: CanvasRenderingContext2D,
-	source: HTMLCanvasElement,
-	annotations: Annotation[],
-	imageRect: { x: number; y: number; width: number; height: number },
-) => {
-	for (const ann of annotations) {
-		if (ann.type !== "mask") continue;
-
-		const rectLeft = imageRect.x;
-		const rectTop = imageRect.y;
-		const rectRight = imageRect.x + imageRect.width;
-		const rectBottom = imageRect.y + imageRect.height;
-
-		const startX = Math.max(rectLeft, Math.min(ann.x, ann.x + ann.width));
-		const startY = Math.max(rectTop, Math.min(ann.y, ann.y + ann.height));
-		const endX = Math.min(rectRight, Math.max(ann.x, ann.x + ann.width));
-		const endY = Math.min(rectBottom, Math.max(ann.y, ann.y + ann.height));
-
-		const regionWidth = endX - startX;
-		const regionHeight = endY - startY;
-		if (regionWidth <= 0 || regionHeight <= 0) continue;
-
-		const level = Math.max(1, ann.maskLevel ?? 16);
-		const type = ann.maskType ?? "blur";
-
-		if (type === "pixelate") {
-			const blockSize = Math.max(2, Math.round(level));
-			const temp = document.createElement("canvas");
-			temp.width = Math.max(1, Math.floor(regionWidth / blockSize));
-			temp.height = Math.max(1, Math.floor(regionHeight / blockSize));
-			const tempCtx = temp.getContext("2d");
-			if (!tempCtx) continue;
-			tempCtx.imageSmoothingEnabled = false;
-			tempCtx.drawImage(
-				source,
-				startX,
-				startY,
-				regionWidth,
-				regionHeight,
-				0,
-				0,
-				temp.width,
-				temp.height,
-			);
-			const previousSmoothing = ctx.imageSmoothingEnabled;
-			ctx.imageSmoothingEnabled = false;
-			ctx.drawImage(
-				temp,
-				0,
-				0,
-				temp.width,
-				temp.height,
-				startX,
-				startY,
-				regionWidth,
-				regionHeight,
-			);
-			ctx.imageSmoothingEnabled = previousSmoothing;
-			continue;
-		}
-
-		blurRegion(ctx, source, startX, startY, regionWidth, regionHeight, level);
-	}
-	ctx.filter = "none";
-};
-
 const scaleAnnotations = (
 	annotations: Annotation[],
 	scaleX: number,
@@ -228,17 +121,13 @@ export function renderScreenshotExportCanvas({
 	project,
 	annotations,
 	frame,
-	previewCanvas,
-	previewMaskCanvas,
-	canReusePreviewCanvases,
+	imageSize,
 }: {
 	renderedBitmap: ImageBitmap;
 	project: ProjectConfiguration;
 	annotations: Annotation[];
 	frame?: { width: number; height: number } | null;
-	previewCanvas?: HTMLCanvasElement | null;
-	previewMaskCanvas?: HTMLCanvasElement | null;
-	canReusePreviewCanvases?: boolean;
+	imageSize: { width: number; height: number } | null;
 }) {
 	const canvas = document.createElement("canvas");
 	const ctx = canvas.getContext("2d");
@@ -250,25 +139,18 @@ export function renderScreenshotExportCanvas({
 	const scaleY = frame ? canvas.height / frame.height : 1;
 	const scaledAnnotations = scaleAnnotations(annotations, scaleX, scaleY);
 
-	if (canReusePreviewCanvases && previewCanvas && previewMaskCanvas) {
-		ctx.drawImage(previewCanvas, 0, 0);
-		ctx.drawImage(previewMaskCanvas, 0, 0);
-	} else {
-		ctx.drawImage(renderedBitmap, 0, 0);
-
-		const sourceCanvas = document.createElement("canvas");
-		sourceCanvas.width = canvas.width;
-		sourceCanvas.height = canvas.height;
-		const sourceCtx = sourceCanvas.getContext("2d");
-		if (!sourceCtx) throw new Error("Could not get source canvas context");
-		sourceCtx.drawImage(canvas, 0, 0);
-
-		applyMaskAnnotations(ctx, sourceCanvas, scaledAnnotations, {
-			x: 0,
-			y: 0,
-			width: canvas.width,
-			height: canvas.height,
-		});
+	ctx.drawImage(renderedBitmap, 0, 0);
+	if (scaledAnnotations.some((a) => a.type === "mask")) {
+		const { background, aspectRatio } = project;
+		const card = getImageRect(
+			canvas,
+			imageSize,
+			background.padding,
+			background.crop,
+			aspectRatio,
+			background,
+		);
+		applyMaskAnnotations(ctx, scaledAnnotations, card);
 	}
 
 	const imageRect = {

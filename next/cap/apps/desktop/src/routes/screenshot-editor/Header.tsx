@@ -21,6 +21,7 @@ import { useScreenshotEditorContext } from "./context";
 import { AspectRatioSelect } from "./popovers/AspectRatioSelect";
 import { BackgroundSettingsPopover } from "./popovers/BackgroundSettingsPopover";
 import { BorderPopover } from "./popovers/BorderPopover";
+import { CursorPopover } from "./popovers/CursorPopover";
 import { PaddingPopover } from "./popovers/PaddingPopover";
 import { RoundingPopover } from "./popovers/RoundingPopover";
 import { ShadowPopover } from "./popovers/ShadowPopover";
@@ -104,7 +105,7 @@ export function Header() {
 				{ostype() === "linux" && <CaptionControlsMacOS />}
 			</div>
 
-			<div class="flex items-center gap-2 absolute left-1/2 -translate-x-1/2">
+			<div class="flex items-center gap-2 min-w-0 overflow-x-auto [&>*]:shrink-0">
 				<AspectRatioSelect />
 				<EditorButton
 					tooltipText={localize("Crop Image")}
@@ -117,6 +118,7 @@ export function Header() {
 				<div class="w-px h-6 bg-gray-4 mx-1" />
 				<BackgroundSettingsPopover />
 				<PaddingPopover />
+				<CursorPopover />
 				<RoundingPopover />
 				<ShadowPopover />
 				<BorderPopover />
@@ -124,7 +126,7 @@ export function Header() {
 
 			<div
 				class={cx(
-					"flex flex-row items-center gap-2 h-full",
+					"flex flex-row shrink-0 items-center gap-2 h-full",
 					ostype() !== "windows" && "pr-2",
 				)}
 			>

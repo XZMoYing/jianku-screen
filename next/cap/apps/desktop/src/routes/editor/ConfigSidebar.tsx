@@ -1,5 +1,4 @@
 import { NumberField } from "@kobalte/core";
-import { Collapsible as KCollapsible } from "@kobalte/core/collapsible";
 import { Select as KSelect } from "@kobalte/core/select";
 import { Tabs as KTabs } from "@kobalte/core/tabs";
 import { createElementBounds } from "@solid-primitives/bounds";
@@ -29,6 +28,7 @@ import { CursorSettings } from "~/components/CursorSettings";
 import { MotionGroup, MotionSwitch } from "~/components/InterfaceMotion";
 import { LayoutSettings } from "~/components/LayoutSettings";
 import { MotionText } from "~/components/MotionText";
+import { NotchSettings } from "~/components/NotchSettings";
 import { Toggle } from "~/components/Toggle";
 import { audioEnhancementStore, generalSettingsStore } from "~/store";
 import { t as localize } from "~/utils/i18n";
@@ -42,7 +42,6 @@ import type {
 	ClipOffsets,
 	KeyboardTrackSegment,
 	MainTrackGaps,
-	NotchConfiguration,
 	SceneMode,
 	SceneSegment,
 	SplitLayout,
@@ -131,15 +130,6 @@ import { ZoomModeHelper } from "./ZoomModeHelper";
 const CaptionsTab = lazy(() =>
 	import("./CaptionsTab").then((m) => ({ default: m.CaptionsTab })),
 );
-
-// Null placement means "use the recording's own measurements", so untouched
-// sliders must stay null rather than being written out at their displayed value.
-const UNPLACED_NOTCH = {
-	enabled: false,
-	x: null,
-	width: null,
-	height: null,
-} satisfies NotchConfiguration;
 
 const STEREO_MODES = [
 	{ name: "Stereo", value: "stereo" },
@@ -1590,12 +1580,6 @@ function BackgroundConfig(props: {
 }) {
 	const { project, setProject, editorInstance, projectHistory, selectedStyle } =
 		useEditorContext();
-	const notchXMax = () => {
-		const width =
-			project.background.notch?.width ?? editorInstance.notchBase.width;
-		return 1 - Math.min(Math.max(width, 0), 1);
-	};
-
 	return (
 		<KTabs.Content
 			value={TAB_IDS.background}
@@ -1629,95 +1613,11 @@ function BackgroundConfig(props: {
 					}
 					onMotionBlur={(amount) => setProject("screenMotionBlur", amount)}
 				/>
-				<Field inline name={localize("MacBook notch")}>
-					<Toggle
-						checked={project.background.notch?.enabled ?? false}
-						onChange={(enabled) =>
-							setProject("background", "notch", {
-								...(project.background.notch ?? UNPLACED_NOTCH),
-								enabled,
-							})
-						}
-					/>
-				</Field>
-				<KCollapsible open={project.background.notch?.enabled ?? false}>
-					<KCollapsible.Content class="jk-disclosure-content overflow-hidden opacity-0 transition-opacity animate-collapsible-up data-expanded:animate-collapsible-down data-expanded:opacity-100">
-						<div class="flex flex-col gap-2 pb-4">
-							<p class="text-[11px] text-ed-text-3">
-								{localize(
-									"Draws a MacBook notch over the recording. Recordings made on a Mac with a notch use their own measurements; otherwise start from the size below and adjust to match.",
-								)}
-							</p>
-							<For
-								each={
-									[
-										{ key: "width", name: "Notch Width", max: 0.4 },
-										{ key: "height", name: "Notch Height", max: 0.15 },
-										{ key: "x", name: "Notch Position", max: 1 },
-									] as const
-								}
-							>
-								{(field) => {
-									const notchValue = () =>
-										field.key === "x"
-											? Math.min(
-													project.background.notch?.x ??
-														editorInstance.notchBase.x,
-													notchXMax(),
-												)
-											: (project.background.notch?.[field.key] ??
-												editorInstance.notchBase[field.key]);
-
-									return (
-										<Field
-											inline
-											name={field.name}
-											value={`${(notchValue() * 100).toFixed(1)}%`}
-										>
-											<Slider
-												value={[notchValue()]}
-												onChange={(v) => {
-													const base = editorInstance.notchBase;
-													const prev =
-														project.background.notch ?? UNPLACED_NOTCH;
-													const next: NotchConfiguration = {
-														...prev,
-														enabled: true,
-													};
-													if (field.key === "x") {
-														next.x = Math.min(v[0], notchXMax());
-													} else {
-														next[field.key] = v[0];
-													}
-
-													if (field.key === "width") {
-														// Resize about the centre rather than dragging the
-														// left edge along with the width.
-														const centre =
-															(prev.x ?? base.x) +
-															(prev.width ?? base.width) / 2;
-														next.x = Math.min(
-															Math.max(centre - v[0] / 2, 0),
-															1 - v[0],
-														);
-													}
-
-													setProject("background", "notch", next);
-												}}
-												minValue={0}
-												maxValue={field.key === "x" ? notchXMax() : field.max}
-												step={0.001}
-												formatTooltip={(value) =>
-													`${(value * 100).toFixed(1)}%`
-												}
-											/>
-										</Field>
-									);
-								}}
-							</For>
-						</div>
-					</KCollapsible.Content>
-				</KCollapsible>
+				<NotchSettings
+					notch={project.background.notch}
+					base={editorInstance.notchBase}
+					onChange={(next) => setProject("background", "notch", next)}
+				/>
 				<Show when={!selectedStyle()}>
 					<ColorCorrectionSection target="screen" scrollRef={props.scrollRef} />
 				</Show>

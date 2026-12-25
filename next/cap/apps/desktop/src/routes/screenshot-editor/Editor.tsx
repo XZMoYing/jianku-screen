@@ -199,7 +199,7 @@ export function Editor() {
 }
 
 function Dialogs() {
-	const { dialog, setDialog, setProject, editorInstance } =
+	const { dialog, setDialog, setProject, editorInstance, projectHistory } =
 		useScreenshotEditorContext();
 
 	const path = () => editorInstance()?.path ?? "";
@@ -466,6 +466,7 @@ function Dialogs() {
 											<Button
 												onClick={() => {
 													const bounds = crop();
+													projectHistory.push();
 													setProject("background", "crop", {
 														position: {
 															x: bounds.x,

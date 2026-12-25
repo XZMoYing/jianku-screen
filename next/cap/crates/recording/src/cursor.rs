@@ -1399,3 +1399,31 @@ pub fn live_cursor_observation(
             .map(|shape| shape.to_string()),
     ))
 }
+
+pub struct ScreenshotCursor {
+    pub position: XY<f64>,
+    pub image: Vec<u8>,
+    pub hotspot: XY<f64>,
+    pub shape: Option<CursorShape>,
+}
+
+pub fn screenshot_cursor(
+    target: &crate::sources::screen_capture::ScreenCaptureTarget,
+) -> Option<ScreenshotCursor> {
+    let display = target.display()?;
+    let crop = target.cursor_crop()?;
+    let position = cap_cursor_capture::RawCursorPosition::get()
+        .relative_to_display(display)?
+        .normalize()?
+        .with_crop(crop);
+    if !(0.0..1.0).contains(&position.x()) || !(0.0..1.0).contains(&position.y()) {
+        return None;
+    }
+    let data = get_cursor_data()?;
+    Some(ScreenshotCursor {
+        position: XY::new(position.x(), position.y()),
+        image: data.image,
+        hotspot: data.hotspot,
+        shape: data.shape,
+    })
+}

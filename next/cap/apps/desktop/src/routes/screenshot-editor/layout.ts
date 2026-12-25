@@ -13,7 +13,7 @@ function getAspectRatioValue(aspectRatio: AspectRatio) {
 	return width / height;
 }
 
-function getBaseSize(
+export function getBaseSize(
 	cropWidth: number,
 	cropHeight: number,
 	paddingFactor: number,
@@ -284,6 +284,23 @@ export function calculateImageTransform(
 		aspectRatio,
 		decoration,
 	).content;
+}
+
+export function sourceTransform(
+	content: ReturnType<typeof calculateImageTransform>,
+	image: { width: number; height: number },
+	crop: { position: XY<number>; size: XY<number> } | null,
+) {
+	if (!crop || crop.size.x <= 0 || crop.size.y <= 0) return content;
+	const sx = content.size.width / crop.size.x;
+	const sy = content.size.height / crop.size.y;
+	return {
+		offset: {
+			x: content.offset.x - crop.position.x * sx,
+			y: content.offset.y - crop.position.y * sy,
+		},
+		size: { width: image.width * sx, height: image.height * sy },
+	};
 }
 
 export function getImageRect(

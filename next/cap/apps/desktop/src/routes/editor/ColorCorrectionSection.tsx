@@ -1,9 +1,9 @@
 import { Collapsible as KCollapsible } from "@kobalte/core/collapsible";
 import { cx } from "cva";
 import { createSignal, For, Show } from "solid-js";
-import { produce } from "solid-js/store";
 import { Toggle } from "~/components/Toggle";
 import { t as localize } from "~/utils/i18n";
+import type { ColorCorrectionConfiguration } from "~/utils/tauri";
 import {
 	COLOR_CORRECTION_PRESETS,
 	COLOR_PRESET_CUSTOM,
@@ -82,14 +82,31 @@ export function ColorCorrectionSection(props: {
 	scrollRef?: HTMLDivElement;
 }) {
 	const { project, setProject } = useEditorContext();
+	return (
+		<ColorCorrectionControls
+			{...props}
+			value={project.colorCorrection}
+			onChange={(value) => setProject("colorCorrection", value)}
+		/>
+	);
+}
+export function ColorCorrectionControls(props: {
+	target: ColorCorrectionTarget;
+	scrollRef?: HTMLDivElement;
+	value: ColorCorrectionConfiguration;
+	onChange: (value: ColorCorrectionConfiguration) => void;
+}) {
 	const [adjustOpen, setAdjustOpen] = createSignal(false);
 
-	const grade = () => project.colorCorrection[props.target];
+	const grade = () => props.value[props.target];
 
 	const applyPreset = (preset: ColorPresetDefinition) => {
-		setProject("colorCorrection", props.target, {
-			preset: preset.id,
-			...preset.values,
+		props.onChange({
+			...props.value,
+			[props.target]: {
+				preset: preset.id,
+				...preset.values,
+			},
 		});
 	};
 
@@ -98,16 +115,15 @@ export function ColorCorrectionSection(props: {
 		value: number,
 		keepsPreset = false,
 	) => {
-		setProject(
-			"colorCorrection",
-			props.target,
-			produce((current) => {
-				current[key] = value;
-				if (!keepsPreset) current.preset = COLOR_PRESET_CUSTOM;
-			}),
-		);
+		props.onChange({
+			...props.value,
+			[props.target]: {
+				...grade(),
+				[key]: value,
+				preset: keepsPreset ? grade().preset : COLOR_PRESET_CUSTOM,
+			},
+		});
 	};
-
 	const handleAdjustToggle = (open: boolean) => {
 		setAdjustOpen(open);
 		if (!open) return;
@@ -162,9 +178,9 @@ export function ColorCorrectionSection(props: {
 			<Show when={props.target === "screen"}>
 				<Field inline name={localize("Apply to cursor")}>
 					<Toggle
-						checked={project.colorCorrection.gradeCursor}
+						checked={props.value.gradeCursor}
 						onChange={(gradeCursor) =>
-							setProject("colorCorrection", "gradeCursor", gradeCursor)
+							props.onChange({ ...props.value, gradeCursor })
 						}
 					/>
 				</Field>

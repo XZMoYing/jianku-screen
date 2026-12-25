@@ -191,6 +191,7 @@ function Inner() {
 							if (
 								location.pathname === "/" ||
 								location.pathname === "/camera" ||
+								location.pathname === "/screenshot-editor" ||
 								location.pathname === "/target-select-overlay" ||
 								location.pathname === "/window-capture-occluder" ||
 								location.pathname.startsWith("/settings")

@@ -21,6 +21,7 @@ export function LayoutSettings(props: {
 	onChange: (patch: Partial<BackgroundConfiguration>) => void;
 	aspectRatio: AspectRatio | null;
 	onAspectRatio: (ratio: AspectRatio | null) => void;
+	still?: boolean;
 	motionBlur: number;
 	onMotionBlur: (amount: number) => void;
 }) {
@@ -106,19 +107,21 @@ export function LayoutSettings(props: {
 					</button>
 				</Field>
 			</Show>
-			<Field
-				inline
-				name={localize("画面动态模糊")}
-				value={`${Math.round(props.motionBlur * 100)}%`}
-			>
-				<Slider
-					value={[props.motionBlur]}
-					minValue={0}
-					maxValue={1}
-					step={0.01}
-					onChange={([value]) => props.onMotionBlur(value)}
-				/>
-			</Field>
+			<Show when={!props.still}>
+				<Field
+					inline
+					name={localize("画面动态模糊")}
+					value={`${Math.round(props.motionBlur * 100)}%`}
+				>
+					<Slider
+						value={[props.motionBlur]}
+						minValue={0}
+						maxValue={1}
+						step={0.01}
+						onChange={([value]) => props.onMotionBlur(value)}
+					/>
+				</Field>
+			</Show>
 			{range("阴影", "shadow")}
 			<Disclosure class="jk-appearance-details" title={localize("阴影细节")}>
 				<div>

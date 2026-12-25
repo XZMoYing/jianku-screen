@@ -5605,6 +5605,7 @@ pub async fn take_screenshot(
 
     let automation_target = target.clone();
 
+    let pointer = cap_recording::cursor::screenshot_cursor(&target);
     let image = capture_screenshot(target)
         .await
         .map_err(|e| format!("Failed to capture screenshot: {e}"))?;
@@ -5662,11 +5663,17 @@ pub async fn take_screenshot(
         device_id: None,
     };
 
+    let cursor = pointer.and_then(|pointer| {
+        crate::screenshot_editor::save_cursor(&project_file_path, pointer)
+            .map_err(|error| tracing::warn!(%error, "Could not save screenshot cursor"))
+            .ok()
+    });
+    let has_cursor = cursor.is_some();
     let segment = cap_project::SingleSegment {
         display: video_meta,
         camera: None,
         audio: None,
-        cursor: None,
+        cursor,
     };
 
     let meta = cap_project::RecordingMeta {
@@ -5688,7 +5695,11 @@ pub async fn take_screenshot(
     let mut screenshot_config = crate::capture_style::project_config(&project_file_path)?
         .unwrap_or_else(default_project_config);
     screenshot_config.camera.hide = true;
-    screenshot_config.cursor.hide = true;
+    screenshot_config.cursor.hide = !has_cursor;
+    screenshot_config.cursor.use_svg = false;
+    screenshot_config
+        .cursor
+        .set_cursor_type(cap_project::CursorType::Auto);
     screenshot_config
         .write(&project_file_path)
         .map_err(|e| format!("Failed to save project config: {e}"))?;

@@ -15,6 +15,7 @@ import { EditorButton, Slider } from "../editor/ui";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { useScreenshotEditorContext } from "./context";
 import { getImageRect } from "./layout";
+import { applyMaskAnnotations } from "./masks";
 import { OcrSelectionOverlay } from "./OcrSelectionOverlay";
 
 type WebKitGestureEvent = Event & {
@@ -40,12 +41,10 @@ export function Preview(props: { zoom: number; setZoom: (z: number) => void }) {
 		setFocusAnnotationId,
 		activePopover,
 		setActivePopover,
-		setPreviewCanvas,
-		setPreviewMaskCanvas,
 		project,
 		originalImageSize,
 	} = useScreenshotEditorContext();
-	let canvasRef: HTMLCanvasElement | undefined;
+	const [canvasRef, setCanvasRef] = createSignal<HTMLCanvasElement>();
 	let viewportRef: HTMLDivElement | undefined;
 
 	const [canvasContainerRef, setCanvasContainerRef] =
@@ -174,8 +173,6 @@ export function Preview(props: { zoom: number; setZoom: (z: number) => void }) {
 	});
 
 	onCleanup(() => {
-		setPreviewCanvas(null);
-		setPreviewMaskCanvas(null);
 		const bitmap = previousBitmap();
 		if (bitmap) {
 			bitmap.close();
@@ -457,13 +454,21 @@ export function Preview(props: { zoom: number; setZoom: (z: number) => void }) {
 
 	createEffect(() => {
 		const frame = latestFrame();
-		if (frame?.bitmap && canvasRef) {
-			const ctx = canvasRef.getContext("2d");
-			if (ctx) {
-				ctx.clearRect(0, 0, canvasRef.width, canvasRef.height);
-				ctx.drawImage(frame.bitmap, 0, 0);
-				setCanvasHasContent(true);
-			}
+		const canvas = canvasRef();
+		if (!frame?.bitmap || !canvas) return;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return;
+		if (canvas.width !== frame.width) canvas.width = frame.width;
+		if (canvas.height !== frame.height) canvas.height = frame.height;
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		try {
+			ctx.drawImage(frame.bitmap, 0, 0);
+			applyMaskAnnotations(ctx, annotations, imageRect());
+			setCanvasHasContent(true);
+		} catch (error) {
+			ctx.clearRect(0, 0, canvas.width, canvas.height);
+			setCanvasHasContent(false);
+			console.error("Failed to draw screenshot", error);
 		}
 	});
 
@@ -537,162 +542,6 @@ export function Preview(props: { zoom: number; setZoom: (z: number) => void }) {
 							}),
 						);
 
-						let maskCanvasRef: HTMLCanvasElement | undefined;
-
-						const blurRegion = (
-							ctx: CanvasRenderingContext2D,
-							source: HTMLCanvasElement,
-							startX: number,
-							startY: number,
-							regionWidth: number,
-							regionHeight: number,
-							level: number,
-						) => {
-							const scale = Math.max(2, Math.round(level / 4));
-							const temp = document.createElement("canvas");
-							temp.width = Math.max(1, Math.floor(regionWidth / scale));
-							temp.height = Math.max(1, Math.floor(regionHeight / scale));
-							const tempCtx = temp.getContext("2d");
-							if (!tempCtx) return;
-
-							tempCtx.imageSmoothingEnabled = true;
-							tempCtx.drawImage(
-								source,
-								startX,
-								startY,
-								regionWidth,
-								regionHeight,
-								0,
-								0,
-								temp.width,
-								temp.height,
-							);
-
-							ctx.drawImage(
-								temp,
-								0,
-								0,
-								temp.width,
-								temp.height,
-								startX,
-								startY,
-								regionWidth,
-								regionHeight,
-							);
-						};
-
-						const renderMaskOverlays = () => {
-							const frameData = latestFrame();
-							if (!maskCanvasRef) return;
-							const ctx = maskCanvasRef.getContext("2d");
-							if (!ctx) return;
-							if (!frameData) {
-								maskCanvasRef.width = 0;
-								maskCanvasRef.height = 0;
-								return;
-							}
-
-							const masks = annotations.filter((ann) => ann.type === "mask");
-
-							if (
-								maskCanvasRef.width !== frameData.width ||
-								maskCanvasRef.height !== frameData.height
-							) {
-								maskCanvasRef.width = frameData.width;
-								maskCanvasRef.height = frameData.height;
-							}
-
-							ctx.clearRect(0, 0, maskCanvasRef.width, maskCanvasRef.height);
-
-							if (!masks.length || !canvasRef) return;
-
-							const source = canvasRef;
-							const activeRect = imageRect();
-							const rectLeft = activeRect.x;
-							const rectTop = activeRect.y;
-							const rectRight = activeRect.x + activeRect.width;
-							const rectBottom = activeRect.y + activeRect.height;
-
-							for (const mask of masks) {
-								const startX = Math.max(
-									rectLeft,
-									Math.min(mask.x, mask.x + mask.width),
-								);
-								const startY = Math.max(
-									rectTop,
-									Math.min(mask.y, mask.y + mask.height),
-								);
-								const endX = Math.min(
-									rectRight,
-									Math.max(mask.x, mask.x + mask.width),
-								);
-								const endY = Math.min(
-									rectBottom,
-									Math.max(mask.y, mask.y + mask.height),
-								);
-
-								const regionWidth = endX - startX;
-								const regionHeight = endY - startY;
-
-								if (regionWidth <= 0 || regionHeight <= 0) continue;
-
-								const level = Math.max(1, mask.maskLevel ?? 16);
-								const type = mask.maskType ?? "blur";
-
-								if (type === "pixelate") {
-									const blockSize = Math.max(2, Math.round(level));
-									const temp = document.createElement("canvas");
-									temp.width = Math.max(1, Math.floor(regionWidth / blockSize));
-									temp.height = Math.max(
-										1,
-										Math.floor(regionHeight / blockSize),
-									);
-									const tempCtx = temp.getContext("2d");
-									if (!tempCtx) continue;
-									tempCtx.imageSmoothingEnabled = false;
-									tempCtx.drawImage(
-										source,
-										startX,
-										startY,
-										regionWidth,
-										regionHeight,
-										0,
-										0,
-										temp.width,
-										temp.height,
-									);
-									ctx.imageSmoothingEnabled = false;
-									ctx.drawImage(
-										temp,
-										0,
-										0,
-										temp.width,
-										temp.height,
-										startX,
-										startY,
-										regionWidth,
-										regionHeight,
-									);
-									ctx.imageSmoothingEnabled = true;
-									continue;
-								}
-
-								blurRegion(
-									ctx,
-									source,
-									startX,
-									startY,
-									regionWidth,
-									regionHeight,
-									level,
-								);
-							}
-
-							ctx.filter = "none";
-						};
-
-						createEffect(renderMaskOverlays);
-
 						return (
 							<div class="flex overflow-hidden absolute inset-0 justify-center items-center h-full">
 								<div
@@ -730,35 +579,13 @@ export function Preview(props: { zoom: number; setZoom: (z: number) => void }) {
 										}}
 									>
 										<canvas
-											ref={(el) => {
-												canvasRef = el;
-												setPreviewCanvas(el);
-											}}
-											width={frameWidth()}
-											height={frameHeight()}
+											ref={setCanvasRef}
 											style={{
 												position: "absolute",
 												left: "0px",
 												top: "0px",
 												width: `${scaledWidth()}px`,
 												height: `${scaledHeight()}px`,
-											}}
-										/>
-										<canvas
-											ref={(el) => {
-												maskCanvasRef = el ?? maskCanvasRef;
-												setPreviewMaskCanvas(el);
-												renderMaskOverlays();
-											}}
-											width={frameWidth()}
-											height={frameHeight()}
-											style={{
-												position: "absolute",
-												left: "0px",
-												top: "0px",
-												width: `${scaledWidth()}px`,
-												height: `${scaledHeight()}px`,
-												"pointer-events": "none",
 											}}
 										/>
 										<div

@@ -190,6 +190,32 @@ function useOptions() {
 	return [options, setOptions] as const;
 }
 
+async function finishScreenshot(
+	target: ScreenCaptureTarget,
+	setOptions: ReturnType<typeof createOptionsQuery>["setOptions"],
+) {
+	let opened = false;
+	try {
+		const path = await commands.takeScreenshot(target);
+		if (await commands.automationShouldOpenScreenshotEditor(target)) {
+			await commands.showWindow({ ScreenshotEditor: { path } });
+			opened = true;
+		}
+	} catch (error) {
+		await commands
+			.globalMessageDialog(String(error))
+			.catch(() => console.error(error));
+	} finally {
+		setOptions({
+			targetMode: null,
+			targetModeDismissal: opened ? "superseded" : "screenshot",
+		});
+		await commands
+			.closeTargetSelectOverlays()
+			.catch((error) => console.error(error));
+	}
+}
+
 function Inner() {
 	const [params] = useSearchParams<{
 		displayId: DisplayId;
@@ -675,20 +701,7 @@ function Inner() {
 												}}
 												onRecordingStart={() => {
 													setOriginalCameraBounds(null);
-													if (options.mode === "screenshot") {
-														// Only mark the dismissal here. takeScreenshot is
-														// invoked from THIS webview right after, and closing
-														// destroys the webview before the invoke is dispatched,
-														// so the screenshot silently never happens. The start
-														// handler hides these windows and closes them once the
-														// capture is done.
-														setOptions({
-															targetMode: null,
-															targetModeDismissal: "screenshot",
-														});
-													} else {
-														dismissPickerForRecordingStart();
-													}
+													dismissPickerForRecordingStart();
 												}}
 												onClose={() => {
 													setSelectedWindow(null);
@@ -1284,15 +1297,6 @@ function Inner() {
 							persistLockedSelection();
 							if (options.mode === "screenshot" && isValid()) {
 								const cropBounds = crop();
-								const displayInfo = areaDisplayInfo.data;
-								console.log("[Screenshot Debug] crop bounds:", cropBounds);
-								console.log("[Screenshot Debug] display info:", displayInfo);
-								console.log(
-									"[Screenshot Debug] window.innerWidth/Height:",
-									window.innerWidth,
-									window.innerHeight,
-								);
-
 								const target: ScreenCaptureTarget = {
 									variant: "area",
 									screen: displayId(),
@@ -1308,27 +1312,9 @@ function Inner() {
 									},
 								};
 
-								console.log(
-									"[Screenshot Debug] target being sent:",
-									JSON.stringify(target, null, 2),
-								);
-
-								try {
-									await commands.suspendTargetSelectOverlays();
-									await new Promise((resolve) => setTimeout(resolve, 50));
-
-									const path = await commands.takeScreenshot(target);
-									const shouldOpenEditor =
-										await commands.automationShouldOpenScreenshotEditor(target);
-									if (shouldOpenEditor) {
-										await commands.showWindow({ ScreenshotEditor: { path } });
-									}
-									await commands.closeTargetSelectOverlays();
-								} catch (e) {
-									const message = e instanceof Error ? e.message : String(e);
-									toast.error(`Failed to take screenshot: ${message}`);
-									console.error("Failed to take screenshot", e);
-								}
+								await commands.suspendTargetSelectOverlays();
+								await new Promise((resolve) => setTimeout(resolve, 50));
+								await finishScreenshot(target, setOptions);
 							}
 						}
 					});
@@ -2093,24 +2079,7 @@ function RecordingControls(props: {
 		props.onRecordingStart?.();
 
 		if (rawOptions.mode === "screenshot") {
-			try {
-				const path = await commands.takeScreenshot(target);
-				const shouldOpenEditor =
-					await commands.automationShouldOpenScreenshotEditor(target);
-				if (shouldOpenEditor) {
-					await commands.showWindow({ ScreenshotEditor: { path } });
-				}
-			} catch (e) {
-				const message = e instanceof Error ? e.message : String(e);
-				toast.error(`Failed to take screenshot: ${message}`);
-				console.error("Failed to take screenshot", e);
-			} finally {
-				await commands
-					.closeTargetSelectOverlays()
-					.catch((e) =>
-						console.error("Failed to close target select overlays", e),
-					);
-			}
+			await finishScreenshot(target, setOptions);
 			return;
 		}
 

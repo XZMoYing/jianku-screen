@@ -1,6 +1,5 @@
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { createSignal, onCleanup } from "solid-js";
-import { unwrap } from "solid-js/store";
 import toast from "solid-toast";
 import { t as localize } from "~/utils/i18n";
 import { commands } from "~/utils/tauri";
@@ -35,8 +34,6 @@ export function useScreenshotExport() {
 		dialog,
 		setDialog,
 		project,
-		previewCanvas,
-		previewMaskCanvas,
 		configRevision,
 		originalImageSize,
 	} = editorCtx;
@@ -107,25 +104,14 @@ export function useScreenshotExport() {
 		})();
 		const shouldCloseRenderedBitmap = renderedBitmap !== frame?.bitmap;
 		try {
-			const livePreviewCanvas = previewCanvas();
-			const livePreviewMaskCanvas = previewMaskCanvas();
-			const canReusePreviewCanvases =
-				canUsePreviewFrameForExport(frame) &&
-				!!livePreviewCanvas &&
-				!!livePreviewMaskCanvas &&
-				livePreviewCanvas.width === renderedBitmap.width &&
-				livePreviewCanvas.height === renderedBitmap.height &&
-				livePreviewMaskCanvas.width === renderedBitmap.width &&
-				livePreviewMaskCanvas.height === renderedBitmap.height;
-
+			if (frame.revision !== configRevision())
+				throw new Error("预览仍在更新，请稍后重试。");
 			return renderScreenshotExportCanvas({
 				renderedBitmap,
 				project,
 				annotations,
 				frame,
-				previewCanvas: livePreviewCanvas,
-				previewMaskCanvas: livePreviewMaskCanvas,
-				canReusePreviewCanvases,
+				imageSize: originalImageSize(),
 			});
 		} finally {
 			if (shouldCloseRenderedBitmap) {

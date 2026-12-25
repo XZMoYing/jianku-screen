@@ -62,7 +62,7 @@ export function AnnotationTools() {
 			<ToolButton
 				tool="mask"
 				icon={IconLucideEyeOff}
-				label={localize("Mask")}
+				label={localize("马赛克 / 模糊")}
 				shortcut="M"
 			/>
 			<ToolButton

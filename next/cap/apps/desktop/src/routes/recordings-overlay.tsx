@@ -22,6 +22,7 @@ import {
 } from "solid-js";
 import { createStore, produce, type SetStoreFunction } from "solid-js/store";
 import { TransitionGroup } from "solid-transition-group";
+import { copyScreenshot } from "~/routes/screenshot-editor/copyScreenshot";
 import { createTauriEventListener } from "~/utils/createEventListener";
 import { createExportToFileTask, exportVideo } from "~/utils/export";
 import { t as localize } from "~/utils/i18n";
@@ -592,7 +593,7 @@ function createRecordingMutations(media: MediaEntry) {
 						type: "copy",
 						state: { type: "copying" },
 					});
-					await commands.copyScreenshotToClipboard(media.path);
+					await copyScreenshot(media.path);
 				}
 
 				setActionState({

@@ -44,6 +44,80 @@ fn screenshot_project_dir(path: &Path) -> Option<&Path> {
     }
 }
 
+const POINTER_EVENTS: &str = "screenshot-cursor.json";
+const POINTER_IMAGE: &str = "content/screenshot-cursor.png";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StillCursor {
+    #[serde(flatten)]
+    events: cap_project::CursorEvents,
+    asset: cap_project::CursorMeta,
+}
+
+pub(crate) fn save_cursor(
+    dir: &Path,
+    pointer: cap_recording::cursor::ScreenshotCursor,
+) -> anyhow::Result<RelativePathBuf> {
+    std::fs::create_dir_all(dir.join("content"))?;
+    image::load_from_memory(&pointer.image)?
+        .into_rgba8()
+        .save(dir.join(POINTER_IMAGE))?;
+    let data = StillCursor {
+        events: cap_project::CursorEvents {
+            moves: vec![cap_project::CursorMoveEvent {
+                active_modifiers: vec![],
+                cursor_id: "0".into(),
+                time_ms: 0.0,
+                x: pointer.position.x,
+                y: pointer.position.y,
+            }],
+            clicks: vec![],
+        },
+        asset: cap_project::CursorMeta {
+            image_path: POINTER_IMAGE.into(),
+            hotspot: pointer.hotspot,
+            shape: pointer.shape,
+        },
+    };
+    std::fs::write(dir.join(POINTER_EVENTS), serde_json::to_vec(&data)?)?;
+    Ok(POINTER_EVENTS.into())
+}
+
+fn restore_cursor(meta: &mut RecordingMeta) -> cap_project::CursorEvents {
+    let RecordingMetaInner::Studio(studio) = &mut meta.inner else {
+        return Default::default();
+    };
+    let StudioRecordingMeta::SingleSegment { segment } = studio.as_ref() else {
+        return Default::default();
+    };
+    if segment.cursor.as_ref().map(|p| p.as_str()) != Some(POINTER_EVENTS) {
+        return Default::default();
+    }
+    let Some(mut data) = std::fs::read(meta.project_path.join(POINTER_EVENTS))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<StillCursor>(&bytes).ok())
+    else {
+        return Default::default();
+    };
+    data.asset.image_path = POINTER_IMAGE.into();
+    **studio = StudioRecordingMeta::MultipleSegments {
+        inner: cap_project::MultipleSegments {
+            segments: vec![cap_project::MultipleSegment {
+                display: segment.display.clone(),
+                camera: None,
+                mic: None,
+                system_audio: None,
+                cursor: segment.cursor.clone(),
+                keyboard: None,
+                display_notch: None,
+            }],
+            cursors: cap_project::Cursors::Correct([("0".into(), data.asset)].into()),
+            status: None,
+        },
+    };
+    data.events
+}
+
 type PendingResult = Result<Arc<ScreenshotEditorInstanceDelivery>, String>;
 type PendingReceiver = watch::Receiver<Option<PendingResult>>;
 
@@ -135,6 +209,14 @@ pub struct ScreenshotEditorInstance {
 impl ScreenshotEditorInstance {
     pub async fn dispose(&self) {
         self.ws_shutdown_token.cancel();
+        let latest = self.config_tx.borrow().clone();
+        if latest.revision > 0
+            && let Some(dir) = screenshot_project_dir(&self.path)
+            && dir.is_dir()
+            && let Err(error) = latest.config.write(dir)
+        {
+            tracing::error!(%error, "Failed to persist final screenshot edits");
+        }
     }
 }
 
@@ -418,6 +500,8 @@ impl ScreenshotEditorInstances {
             preserve_screen_alpha: true,
         };
 
+        let mut recording_meta = recording_meta;
+        let cursor_events = restore_cursor(&mut recording_meta);
         let studio_meta = match &recording_meta.inner {
             RecordingMetaInner::Studio(meta) => meta.clone(),
             _ => return Err("Invalid recording meta for screenshot".to_string()),
@@ -501,7 +585,6 @@ impl ScreenshotEditorInstances {
                 let (base_w, base_h) =
                     ProjectUniforms::get_base_size(&constants.options, &current_config);
 
-                let cursor_events = cap_project::CursorEvents::default();
                 let mut zoom_timeline = ZoomTransformTimeline::from_project(
                     &current_config,
                     &cursor_events,
@@ -524,13 +607,7 @@ impl ScreenshotEditorInstances {
 
                 let render_started = Instant::now();
                 let rendered_frame = frame_renderer
-                    .render_immediate(
-                        segment_frames,
-                        uniforms,
-                        &cap_project::CursorEvents::default(),
-                        true,
-                        &mut layers,
-                    )
+                    .render_immediate(segment_frames, uniforms, &cursor_events, true, &mut layers)
                     .await;
 
                 match rendered_frame {
@@ -1089,12 +1166,16 @@ pub async fn update_screenshot_config(
 ) -> Result<(), String> {
     config.validate().map_err(|error| error.to_string())?;
 
-    let _ = instance.config_tx.send(ScreenshotConfigUpdate {
-        revision,
-        config: config.clone(),
+    let accepted = instance.config_tx.send_if_modified(|current| {
+        if current.revision > revision {
+            return false;
+        }
+        current.revision = revision;
+        current.config = config.clone();
+        true
     });
 
-    if !save {
+    if !accepted || !save {
         return Ok(());
     }
 
@@ -1750,6 +1831,8 @@ pub async fn render_screenshot_png(instance: &ScreenshotEditorInstance) -> Resul
         preserve_screen_alpha: true,
     };
 
+    let mut recording_meta = recording_meta;
+    let cursor_events = restore_cursor(&mut recording_meta);
     let studio_meta = match &recording_meta.inner {
         RecordingMetaInner::Studio(meta) => meta.clone(),
         _ => return Err("Invalid recording meta for screenshot".to_string()),
@@ -1810,7 +1893,7 @@ pub async fn render_screenshot_png(instance: &ScreenshotEditorInstance) -> Resul
         recording_time: 0.0,
         segment_has_camera: false,
     };
-    let cursor_events = cap_project::CursorEvents::default();
+
     let mut zoom_timeline = ZoomTransformTimeline::from_project(
         &config,
         &cursor_events,
@@ -1830,13 +1913,7 @@ pub async fn render_screenshot_png(instance: &ScreenshotEditorInstance) -> Resul
         &zoom_timeline,
     );
     let rendered_frame = frame_renderer
-        .render_immediate(
-            segment_frames,
-            uniforms,
-            &cap_project::CursorEvents::default(),
-            true,
-            &mut layers,
-        )
+        .render_immediate(segment_frames, uniforms, &cursor_events, true, &mut layers)
         .await
         .map_err(|e| format!("Failed to render screenshot export: {e}"))?;
 
@@ -1889,4 +1966,98 @@ pub async fn render_screenshot_png(instance: &ScreenshotEditorInstance) -> Resul
         .map_err(|e| format!("Failed to encode screenshot export: {e}"))?;
 
     Ok(png_data.into_inner())
+}
+
+#[cfg(test)]
+mod screenshot_render_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn desktop_window_screenshot_cursor_roundtrip() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("still.jks");
+        std::fs::create_dir(&path).unwrap();
+        let mut png = Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let pointer = cap_recording::cursor::ScreenshotCursor {
+            position: cap_project::XY::new(0.5, 0.5),
+            image: png.into_inner(),
+            hotspot: cap_project::XY::new(0.5, 0.5),
+            shape: None,
+        };
+        let cursor = save_cursor(&path, pointer).unwrap();
+        let segment = SingleSegment {
+            display: VideoMeta {
+                path: "original.png".into(),
+                fps: 0,
+                start_time: Some(0.0),
+                device_id: None,
+            },
+            camera: None,
+            audio: None,
+            cursor: Some(cursor),
+        };
+        RecordingMeta {
+            platform: None,
+            project_path: path.clone(),
+            pretty_name: "synthetic".into(),
+            sharing: None,
+            upload: None,
+            inner: RecordingMetaInner::Studio(Box::new(StudioRecordingMeta::SingleSegment {
+                segment,
+            })),
+        }
+        .save_for_project()
+        .unwrap();
+        let mut config = ProjectConfiguration::default();
+        config.cursor.hide = false;
+        config.cursor.use_svg = false;
+        config.cursor.set_cursor_type(cap_project::CursorType::Auto);
+        config.background.padding = 0.0;
+        let (config_tx, _rx) = watch::channel(ScreenshotConfigUpdate {
+            revision: 0,
+            config,
+        });
+        let instance = ScreenshotEditorInstance {
+            ws_port: 0,
+            ws_shutdown_token: CancellationToken::new(),
+            config_tx,
+            path,
+            pretty_name: "synthetic".into(),
+            image_width: 640,
+            image_height: 480,
+            source_rgba: Arc::new(vec![255; 640 * 480 * 4]),
+        };
+        async fn pixels(instance: &ScreenshotEditorInstance) -> image::RgbaImage {
+            image::load_from_memory(&render_screenshot_png(instance).await.unwrap())
+                .unwrap()
+                .to_rgba8()
+        }
+        let visible = pixels(&instance).await;
+        let center = visible.get_pixel(visible.width() / 2, visible.height() / 2);
+        assert!(center[0] > 180 && center[1] < 90, "{center:?}");
+        instance
+            .config_tx
+            .send_modify(|u| u.config.cursor.hide = true);
+        let hidden = pixels(&instance).await;
+        assert_ne!(
+            center,
+            hidden.get_pixel(hidden.width() / 2, hidden.height() / 2)
+        );
+        instance.config_tx.send_modify(|u| {
+            u.config.cursor.hide = false;
+            u.config
+                .cursor
+                .set_cursor_type(cap_project::CursorType::Circle);
+        });
+        let circle = pixels(&instance).await;
+        assert!(circle != hidden && circle != visible);
+        instance
+            .config_tx
+            .send_modify(|u| u.config.background.padding = 20.0);
+        let padded = pixels(&instance).await;
+        assert!(padded.width() > visible.width());
+    }
 }

@@ -14,6 +14,7 @@ import {
 } from "solid-js";
 import toast from "solid-toast";
 import Tooltip from "~/components/Tooltip";
+import { copyScreenshot } from "~/routes/screenshot-editor/copyScreenshot";
 import { t as localize } from "~/utils/i18n";
 import { displayRecordingName, openRecordingFolder } from "~/utils/recording";
 import { createRecordingThumbnail } from "~/utils/recording-thumbnail";
@@ -237,7 +238,7 @@ export default function TargetCard(props: TargetCardProps) {
 		const screenshot = screenshotTarget();
 		if (!screenshot) return;
 		try {
-			await commands.copyScreenshotToClipboard(screenshot.path);
+			await copyScreenshot(screenshot.path);
 			toast.success(localize("Screenshot copied to clipboard"));
 		} catch (error) {
 			console.error("Failed to copy screenshot:", error);

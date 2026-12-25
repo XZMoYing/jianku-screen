@@ -25,7 +25,11 @@ import {
 	type ProjectConfiguration,
 	type XY,
 } from "~/utils/tauri";
-import { calculateImageTransform, remapImageAnnotations } from "./layout";
+import {
+	calculateImageTransform,
+	remapImageAnnotations,
+	sourceTransform,
+} from "./layout";
 
 const NV12_FORMAT_MAGIC = 0x4e563132;
 
@@ -201,7 +205,13 @@ function createScreenshotEditorContext() {
 	);
 
 	const [activePopover, setActivePopover] = createSignal<
-		"background" | "padding" | "rounding" | "shadow" | "border" | null
+		| "cursor"
+		| "background"
+		| "padding"
+		| "rounding"
+		| "shadow"
+		| "border"
+		| null
 	>(null);
 
 	const [dialog, setDialog] = createSignal<DialogState>({
@@ -209,10 +219,6 @@ function createScreenshotEditorContext() {
 	});
 
 	const [latestFrame, setLatestFrame] = createLazySignal<ScreenshotFrameData>();
-	const [previewCanvas, setPreviewCanvas] =
-		createSignal<HTMLCanvasElement | null>(null);
-	const [previewMaskCanvas, setPreviewMaskCanvas] =
-		createSignal<HTMLCanvasElement | null>(null);
 	const [configRevision, setConfigRevision] = createSignal(0);
 	const [originalImageSize, setOriginalImageSize] = createSignal<{
 		width: number;
@@ -251,7 +257,11 @@ function createScreenshotEditorContext() {
 				img.src = convertFileSrc(imagePath);
 				img.onload = async () => {
 					setIsImageFileReady(true);
-					if (hasReceivedWebSocketFrame.value) {
+					if (
+						hasReceivedWebSocketFrame.value ||
+						instance.config?.annotations?.length ||
+						instance.config?.cursor.hide === false
+					) {
 						return;
 					}
 					try {
@@ -375,6 +385,10 @@ function createScreenshotEditorContext() {
 				imagePixels.set(processedData);
 				const imageData = new ImageData(imagePixels, width, height);
 				const bitmap = await createImageBitmap(imageData);
+				if ((latestFrame()?.revision ?? 0) > revision) {
+					bitmap.close();
+					return;
+				}
 				const existing = latestFrame();
 				if (existing?.bitmap && existing.bitmap !== bitmap) {
 					existing.bitmap.close();
@@ -507,13 +521,17 @@ function createScreenshotEditorContext() {
 					Math.abs(frameSize.width - prevState.frameSize.width) > 1 ||
 					Math.abs(frameSize.height - prevState.frameSize.height) > 1;
 
-				const currentTransform = calculateImageTransform(
-					frameSize,
+				const currentTransform = sourceTransform(
+					calculateImageTransform(
+						frameSize,
+						imageSize,
+						padding,
+						crop,
+						aspectRatio,
+						decoration,
+					),
 					imageSize,
-					padding,
 					crop,
-					aspectRatio,
-					decoration,
 				);
 
 				const transformChanged =
@@ -692,10 +710,6 @@ function createScreenshotEditorContext() {
 		dialog,
 		setDialog,
 		latestFrame,
-		previewCanvas,
-		setPreviewCanvas,
-		previewMaskCanvas,
-		setPreviewMaskCanvas,
 		configRevision,
 		originalImageSize,
 		isRenderReady,

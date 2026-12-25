@@ -11,6 +11,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import toast from "solid-toast";
 import { TooltipIconButton } from "~/components/TooltipIconButton";
 import { Input } from "~/routes/editor/ui";
+import { copyScreenshot } from "~/routes/screenshot-editor/copyScreenshot";
 import { trackEvent } from "~/utils/analytics";
 import { createTauriEventListener } from "~/utils/createEventListener";
 import { t as localize } from "~/utils/i18n";
@@ -108,7 +109,9 @@ export default function Screenshots() {
 
 	const handleCopyImageToClipboard = (path: string) => {
 		trackEvent("screenshot_copy_clicked");
-		commands.copyScreenshotToClipboard(path);
+		void copyScreenshot(path)
+			.then(() => toast.success(localize("Screenshot copied to clipboard")))
+			.catch(() => toast.error(localize("Failed to copy screenshot")));
 	};
 
 	const handleCreateShareableLink = () => {

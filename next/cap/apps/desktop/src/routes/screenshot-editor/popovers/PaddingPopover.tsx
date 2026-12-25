@@ -1,10 +1,14 @@
 import { Popover } from "@kobalte/core/popover";
 import { batch } from "solid-js";
-import { InsetSettings } from "~/components/InsetSettings";
+import { LayoutSettings } from "~/components/LayoutSettings";
+import { NotchSettings } from "~/components/NotchSettings";
+import { ColorCorrectionControls } from "~/routes/editor/ColorCorrectionSection";
+import { normalizeColorCorrection } from "~/routes/editor/colorCorrection";
 import { t as localize } from "~/utils/i18n";
+import type { BackgroundConfiguration } from "~/utils/tauri";
 import IconCapPadding from "~icons/cap/padding";
 import { hasNoVisibleBackground, useScreenshotEditorContext } from "../context";
-import { EditorButton, Slider } from "../ui";
+import { EditorButton } from "../ui";
 
 export function PaddingPopover() {
 	const {
@@ -15,8 +19,9 @@ export function PaddingPopover() {
 		projectHistory,
 	} = useScreenshotEditorContext();
 
-	const handlePaddingChange = (v: number[]) => {
-		const value = v[0];
+	const handleLayoutChange = (patch: Partial<BackgroundConfiguration>) => {
+		const value = patch.padding ?? 0;
+		projectHistory.push();
 		batch(() => {
 			if (
 				value > 0 &&
@@ -34,7 +39,7 @@ export function PaddingPopover() {
 					alpha: 255,
 				});
 			}
-			setProject("background", "padding", value);
+			setProject("background", patch);
 		});
 	};
 
@@ -52,27 +57,44 @@ export function PaddingPopover() {
 					setActivePopover(activePopover() === "padding" ? null : "padding")
 				}
 				leftIcon={<IconCapPadding class="size-4" />}
-				tooltipText={localize("Padding")}
+				aria-label={localize("Layout")}
+				tooltipText={localize("Layout")}
 				kbd={["P"]}
 			/>
 			<Popover.Portal>
-				<Popover.Content class="jk-menu-surface z-50 w-[320px] overflow-hidden rounded-xl border border-gray-3 bg-gray-1 shadow-xl p-4">
+				<Popover.Content class="jk-menu-surface z-50 w-[360px] max-h-[75vh] overflow-y-auto rounded-xl border border-gray-3 bg-gray-1 shadow-xl p-4">
 					<div class="flex flex-col gap-2">
 						<span class="text-xs font-medium text-gray-11">
-							{localize("Padding")}
+							{localize("Layout")}
 						</span>
-						<Slider
-							value={[project.background.padding]}
-							onChange={handlePaddingChange}
-							minValue={0}
-							maxValue={100}
-							step={1}
-							formatTooltip="px"
-						/>
-						<InsetSettings
-							history={projectHistory}
+						<LayoutSettings
+							still
 							background={project.background}
-							onChange={(patch) => setProject("background", patch)}
+							aspectRatio={project.aspectRatio}
+							onAspectRatio={(ratio) => {
+								projectHistory.push();
+								setProject("aspectRatio", ratio);
+							}}
+							onChange={handleLayoutChange}
+							motionBlur={0}
+							onMotionBlur={() => {}}
+						/>
+						<NotchSettings
+							notch={project.background.notch}
+							base={{
+								x: 0.4384920634920635,
+								width: 0.12235449735449735,
+								height: 0.032586558044806514,
+							}}
+							onChange={(notch) => handleLayoutChange({ notch })}
+						/>
+						<ColorCorrectionControls
+							target="screen"
+							value={normalizeColorCorrection(project.colorCorrection)}
+							onChange={(value) => {
+								projectHistory.push();
+								setProject("colorCorrection", value);
+							}}
 						/>
 					</div>
 				</Popover.Content>

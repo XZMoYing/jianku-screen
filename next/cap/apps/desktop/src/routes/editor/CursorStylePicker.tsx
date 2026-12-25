@@ -107,6 +107,7 @@ function ExtraCursorGlyph(props: { style: CursorStyle }) {
 function CursorStyleCard(props: {
 	style: CursorStyle;
 	recorded: CursorFamily | undefined;
+	recordedImage?: string;
 }) {
 	const label = () => {
 		if (props.style === "auto") return "Default";
@@ -134,22 +135,29 @@ function CursorStyleCard(props: {
 					</Show>
 				}
 			>
-				<CursorArrow
-					svg={
-						CURSOR_FAMILIES[
-							props.style === "auto"
-								? (props.recorded ?? hostCursorFamily())
-								: (props.style as CursorFamily)
-						].arrow
+				<Show
+					when={props.style === "auto" && props.recordedImage}
+					fallback={
+						<CursorArrow
+							svg={
+								CURSOR_FAMILIES[
+									props.style === "auto"
+										? (props.recorded ?? hostCursorFamily())
+										: (props.style as CursorFamily)
+								].arrow
+							}
+						/>
 					}
-				/>
+				>
+					{(src) => <img alt="" src={src()} class="size-9 object-contain" />}
+				</Show>
 			</Show>
 			<Show when={props.style === "auto"}>
 				<span class="text-xs font-medium text-ed-text-1">
 					{localize("Default")}
 				</span>
 				<span class="text-[11px] text-ed-text-2">
-					{localize("Recorded cursors")}
+					{localize(props.recordedImage ? "截图时的光标" : "Recorded cursors")}
 				</span>
 			</Show>
 		</div>
@@ -164,7 +172,11 @@ function CursorStyleCard(props: {
 			<KRadioGroup.ItemInput class="sr-only" />
 			<KRadioGroup.ItemLabel class="flex cursor-pointer flex-col items-center gap-1.5">
 				<Tooltip
-					content={localize(cursorStyleDescription(props.style))}
+					content={localize(
+						props.recordedImage && props.style === "auto"
+							? "截图时的光标"
+							: cursorStyleDescription(props.style),
+					)}
 					childClass="w-full"
 				>
 					{tile()}
@@ -184,6 +196,7 @@ export function CursorStyleOptions(props: {
 	value: CursorType;
 	onChange: (value: CursorType) => void;
 	recorded?: CursorFamily;
+	recordedImage?: string;
 }) {
 	return (
 		<Section name={localize("Cursor style")}>
@@ -195,7 +208,11 @@ export function CursorStyleOptions(props: {
 				<div class="grid grid-cols-4 gap-2">
 					<For each={cursorStyleOrder(ostype())}>
 						{(style) => (
-							<CursorStyleCard style={style} recorded={props.recorded} />
+							<CursorStyleCard
+								style={style}
+								recorded={props.recorded}
+								recordedImage={props.recordedImage}
+							/>
 						)}
 					</For>
 				</div>
@@ -206,14 +223,22 @@ export function CursorStyleOptions(props: {
 					<div class="grid grid-cols-5 gap-1.5">
 						<For each={EXTRA_CURSOR_STYLES}>
 							{(style) => (
-								<CursorStyleCard style={style} recorded={props.recorded} />
+								<CursorStyleCard
+									style={style}
+									recorded={props.recorded}
+									recordedImage={props.recordedImage}
+								/>
 							)}
 						</For>
 					</div>
 				</div>
 			</KRadioGroup>
 			<p class="text-[11px] leading-relaxed text-ed-text-2">
-				{localize(cursorStyleDescription(selectedCursorStyle(props.value)))}
+				{localize(
+					props.recordedImage && selectedCursorStyle(props.value) === "auto"
+						? "保留截图时的光标形态与外观。"
+						: cursorStyleDescription(selectedCursorStyle(props.value)),
+				)}
 			</p>
 		</Section>
 	);

@@ -1,4 +1,6 @@
 {
+	"保留截图时的光标形态与外观。": "Keep the cursor as it appeared in the screenshot.",
+	"截图时的光标": "Captured cursor",
 	"自定义键位": "Customize bindings",
 	"收起键位": "Hide bindings",
 	"这张截图没有记录光标": "No cursor was recorded in this screenshot",
