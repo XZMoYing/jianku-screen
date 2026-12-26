@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	computeOnboardingCardBounds,
+	createWelcomeSync,
 	crossfadeGains,
 	WELCOME_CROSSFADE_MS,
 	WELCOME_HANDOFF_SEC,
@@ -39,5 +40,52 @@ describe("welcome-film helpers", () => {
 		const end = crossfadeGains(1);
 		expect(end.from).toBeCloseTo(0, 5);
 		expect(end.to).toBeCloseTo(1, 5);
+	});
+});
+
+describe("welcome playback drift", () => {
+	function fixture() {
+		const video = {
+			currentTime: 1,
+			playbackRate: 1,
+			paused: false,
+			seeking: false,
+			readyState: 4,
+		} as HTMLVideoElement;
+		const audio = {
+			currentTime: 1.09,
+			paused: false,
+			readyState: 4,
+		} as HTMLAudioElement;
+		return { video, audio, sync: createWelcomeSync() };
+	}
+	it("corrects small clock differences without decoding a new GOP", () => {
+		const { video, audio, sync } = fixture();
+		for (let t = 0; t < 10000; t += 200) sync(video, audio, t);
+		expect(video.currentTime).toBe(1);
+		expect(video.playbackRate).toBeGreaterThan(1);
+		audio.currentTime = 0.9;
+		sync(video, audio, 10200);
+		expect(video.playbackRate).toBeLessThan(1);
+		audio.currentTime = 1.02;
+		sync(video, audio, 10400);
+		expect(video.playbackRate).toBe(1);
+	});
+	it("limits seeks to persistent large drift and never seeks while buffering", () => {
+		const { video, audio, sync } = fixture();
+		audio.currentTime = 2;
+		for (let t = 0; t < 600; t += 200) sync(video, audio, t);
+		expect(video.currentTime).toBe(1);
+		sync(video, audio, 600);
+		expect(video.currentTime).toBe(2);
+		audio.currentTime = 4;
+		for (let t = 800; t < 4600; t += 200) sync(video, audio, t);
+		expect(video.currentTime).toBe(2);
+		Object.assign(video, { seeking: true });
+		sync(video, audio, 5000);
+		Object.assign(video, { readyState: 1, seeking: false });
+		sync(video, audio, 6000);
+		expect(video.currentTime).toBe(2);
+		expect(video.playbackRate).toBe(1);
 	});
 });

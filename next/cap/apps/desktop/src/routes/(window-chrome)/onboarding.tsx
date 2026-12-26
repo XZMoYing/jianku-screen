@@ -38,6 +38,7 @@ import {
 } from "~/utils/tauri";
 import {
 	computeOnboardingCardBounds,
+	createWelcomeSync,
 	crossfadeGains,
 	markWelcomeFilmSeen,
 	type OnboardingCardBounds,
@@ -243,7 +244,7 @@ export default function OnboardingPage() {
 	let activeAudio: HTMLAudioElement | undefined;
 	let alive = true;
 	let refreshing = false;
-	let syncRaf = 0;
+	let syncTimer: ReturnType<typeof setTimeout> | undefined;
 	let fadeRaf = 0;
 	let handoffTimer: ReturnType<typeof setTimeout> | undefined;
 	let escHideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -262,9 +263,9 @@ export default function OnboardingPage() {
 	);
 
 	const clearTimers = () => {
-		if (syncRaf) {
-			cancelAnimationFrame(syncRaf);
-			syncRaf = 0;
+		if (syncTimer !== undefined) {
+			clearTimeout(syncTimer);
+			syncTimer = undefined;
 		}
 		if (fadeRaf) {
 			cancelAnimationFrame(fadeRaf);
@@ -320,7 +321,7 @@ export default function OnboardingPage() {
 		}
 		if (!outroAudio) {
 			outroAudio = new Audio();
-			outroAudio.preload = "auto";
+			outroAudio.preload = "metadata";
 			outroAudio.onended = () => {
 				if (activeAudio === outroAudio) {
 					setAudioActive(false);
@@ -501,9 +502,9 @@ export default function OnboardingPage() {
 		if (handoffTriggered || !alive) return;
 		handoffTriggered = true;
 		markWelcomeFilmSeen();
-		if (syncRaf) {
-			cancelAnimationFrame(syncRaf);
-			syncRaf = 0;
+		if (syncTimer !== undefined) {
+			clearTimeout(syncTimer);
+			syncTimer = undefined;
 		}
 		if (filmFallbackTimer) {
 			clearTimeout(filmFallbackTimer);
@@ -538,6 +539,7 @@ export default function OnboardingPage() {
 	};
 
 	const scheduleClockSync = () => {
+		const sync = createWelcomeSync();
 		const tick = () => {
 			if (!alive || phase() !== "film" || handoffTriggered) return;
 			const video = videoRef;
@@ -546,25 +548,18 @@ export default function OnboardingPage() {
 				audio && !audio.paused && audio.currentTime > 0
 					? audio.currentTime
 					: (video?.currentTime ?? 0);
-			if (clock >= WELCOME_HANDOFF_SEC - 0.008) {
+			const remaining = WELCOME_HANDOFF_SEC - clock;
+			if (remaining <= 0.008) {
 				triggerHandoff(false);
 				return;
 			}
-			if (
-				video &&
-				audio &&
-				!audio.paused &&
-				!video.paused &&
-				clock < WELCOME_HANDOFF_SEC - 0.15
-			) {
-				const drift = Math.abs(video.currentTime - audio.currentTime);
-				if (drift > 0.065) {
-					video.currentTime = audio.currentTime;
-				}
-			}
-			syncRaf = requestAnimationFrame(tick);
+			if (video) sync(video, audio, performance.now());
+			syncTimer = setTimeout(
+				tick,
+				Math.min(200, Math.max(16, remaining * 1000)),
+			);
 		};
-		syncRaf = requestAnimationFrame(tick);
+		tick();
 	};
 
 	const beginMediaPlayback = async () => {
@@ -578,12 +573,14 @@ export default function OnboardingPage() {
 		await win.show().catch(() => undefined);
 		await win.setFocus().catch(() => undefined);
 
+		if (!alive || handoffTriggered || phase() !== "film") return;
 		const src = audioSrc();
 		if (src) {
 			ensureAudioElements(src);
 		}
 		if (videoRef) {
-			videoRef.currentTime = 0;
+			if (videoRef.currentTime > 0) videoRef.currentTime = 0;
+			videoRef.playbackRate = 1;
 			videoRef.muted = true;
 		}
 		if (outroAudio) {
@@ -602,7 +599,7 @@ export default function OnboardingPage() {
 
 		try {
 			await Promise.all([
-				videoRef?.play().catch(() => undefined),
+				videoRef?.play(),
 				mainAudio?.play().catch(() => {
 					setAudioActive(false);
 				}),
@@ -612,6 +609,7 @@ export default function OnboardingPage() {
 			return;
 		}
 
+		if (!alive || handoffTriggered || phase() !== "film") return;
 		escHideTimer = setTimeout(() => {
 			if (alive && phase() === "film") {
 				setEscVisible(true);

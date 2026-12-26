@@ -86,3 +86,42 @@ export function computeOnboardingCardBounds(
 		y: Math.round(monY + (monH - height) / 2),
 	};
 }
+
+export function createWelcomeSync() {
+	let largeDriftSince: number | undefined;
+	let nextSeek = 0;
+	return (
+		video: HTMLVideoElement,
+		audio: HTMLAudioElement | undefined,
+		now: number,
+	) => {
+		if (
+			!audio ||
+			audio.paused ||
+			audio.currentTime <= 0 ||
+			video.paused ||
+			video.seeking ||
+			video.readyState < 2 ||
+			audio.readyState < 2 ||
+			audio.currentTime > WELCOME_HANDOFF_SEC - 0.35
+		) {
+			largeDriftSince = undefined;
+			if (video.playbackRate !== 1) video.playbackRate = 1;
+			return;
+		}
+		const drift = audio.currentTime - video.currentTime;
+		const gap = Math.abs(drift);
+		if (gap > 0.45) {
+			largeDriftSince ??= now;
+			if (now - largeDriftSince >= 600 && now >= nextSeek) {
+				video.playbackRate = 1;
+				video.currentTime = audio.currentTime;
+				nextSeek = now + 4000;
+				largeDriftSince = undefined;
+				return;
+			}
+		} else largeDriftSince = undefined;
+		const rate = gap < 0.045 ? 1 : 1 + Math.sign(drift) * 0.035;
+		if (video.playbackRate !== rate) video.playbackRate = rate;
+	};
+}
