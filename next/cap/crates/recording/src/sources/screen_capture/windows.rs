@@ -1168,11 +1168,11 @@ fn create_system_audio_capturer(
     drop_counter: Arc<AtomicU32>,
     error_flag: Arc<AtomicBool>,
     last_timestamp: Arc<std::sync::Mutex<Option<Timestamp>>>,
-    _target_info: AudioInfo,
+    target_info: AudioInfo,
     stall_health_tx: output_pipeline::HealthSender,
 ) -> Result<scap_cpal::Capturer, scap_cpal::CapturerError> {
-    let device_info = Direct3DCapture::audio_info();
-    let target_info = crate::sources::audio_mixer::AudioMixer::INFO;
+    let endpoint = scap_cpal::LoopbackDevice::open()?;
+    let device_info = AudioInfo::from_stream_config(endpoint.format());
     let device_differs_from_target = !device_info.matches_format(&target_info);
     let mut capture_clock =
         crate::sources::capture_clock::CaptureClock::new(cap_timestamp::Timestamps::now());
@@ -1187,12 +1187,19 @@ fn create_system_audio_capturer(
             target_format = ?target_info.sample_format,
             "System audio device differs from output target, creating resampler"
         );
-        SystemAudioResampler::create(&device_info, &target_info)
+        Some(
+            SystemAudioResampler::create(&device_info, &target_info).ok_or_else(|| {
+                scap_cpal::CapturerError::DefaultConfig(format!(
+                    "Cannot convert system audio: {} Hz, {} ch, {:?}",
+                    device_info.sample_rate, device_info.channels, device_info.sample_format
+                ))
+            })?,
+        )
     } else {
         None
     };
 
-    scap_cpal::create_capturer(
+    endpoint.capture(
         {
             let frame_counter = frame_counter.clone();
             let drop_counter = drop_counter.clone();

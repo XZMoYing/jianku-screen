@@ -18,9 +18,16 @@ pub enum CapturerError {
     BuildStream(String),
 }
 
-fn safe_buffer_size(supported: &SupportedBufferSize, sample_rate: u32) -> BufferSize {
+fn safe_buffer_size(
+    supported: &SupportedBufferSize,
+    sample_rate: u32,
+    shared_loopback: bool,
+) -> BufferSize {
+    if shared_loopback {
+        return BufferSize::Default;
+    }
     match supported {
-        SupportedBufferSize::Range { min, max } => {
+        SupportedBufferSize::Range { min, max } if min <= max && *max > 0 => {
             let target_frames = if sample_rate > 0 {
                 let target_ms = 80u64;
                 let frames = (sample_rate as u64 * target_ms) / 1000;
@@ -33,7 +40,7 @@ fn safe_buffer_size(supported: &SupportedBufferSize, sample_rate: u32) -> Buffer
 
             BufferSize::Fixed(clamped)
         }
-        SupportedBufferSize::Unknown => BufferSize::Default,
+        _ => BufferSize::Default,
     }
 }
 
@@ -45,10 +52,12 @@ fn safe_buffer_size(supported: &SupportedBufferSize, sample_rate: u32) -> Buffer
 /// of the capturer so packets flow continuously (the same workaround OBS
 /// uses for desktop audio).
 #[cfg(windows)]
-fn build_silence_keepalive(device: &cpal::Device) -> Option<Stream> {
+fn build_silence_keepalive(
+    device: &cpal::Device,
+    supported_config: &cpal::SupportedStreamConfig,
+) -> Option<Stream> {
     use cpal::traits::DeviceTrait;
 
-    let supported_config = device.default_output_config().ok()?;
     let mut config: StreamConfig = supported_config.clone().into();
     config.buffer_size = BufferSize::Default;
 
@@ -57,7 +66,12 @@ fn build_silence_keepalive(device: &cpal::Device) -> Option<Stream> {
             &config,
             supported_config.sample_format(),
             |data, _| {
-                data.bytes_mut().fill(0);
+                let zero = if data.sample_format() == cpal::SampleFormat::U8 {
+                    128
+                } else {
+                    0
+                };
+                data.bytes_mut().fill(zero);
             },
             |_| {},
             None,
@@ -66,56 +80,103 @@ fn build_silence_keepalive(device: &cpal::Device) -> Option<Stream> {
 }
 
 pub fn create_capturer(
-    mut data_callback: impl FnMut(&cpal::Data, &InputCallbackInfo, &StreamConfig) + Send + 'static,
+    data_callback: impl FnMut(&cpal::Data, &InputCallbackInfo, &StreamConfig) + Send + 'static,
     error_callback: impl FnMut(StreamError) + Send + 'static,
 ) -> Result<Capturer, CapturerError> {
-    use cpal::traits::{DeviceTrait, HostTrait};
-
-    let host = cpal::default_host();
-    let output_device = host
-        .default_output_device()
-        .ok_or(CapturerError::NoDevice)?;
-    let supported_config = output_device
-        .default_output_config()
-        .map_err(|e| CapturerError::DefaultConfig(e.to_string()))?;
-
-    let buffer_size = safe_buffer_size(
-        supported_config.buffer_size(),
-        supported_config.sample_rate().0,
-    );
-
-    let mut config: StreamConfig = supported_config.clone().into();
-    config.buffer_size = buffer_size;
-
-    let stream = output_device
-        .build_input_stream_raw(
-            &config,
-            supported_config.sample_format(),
-            {
-                let config = config.clone();
-                move |data, info: &InputCallbackInfo| data_callback(data, info, &config)
-            },
-            error_callback,
-            None,
-        )
-        .map_err(|e| CapturerError::BuildStream(e.to_string()))?;
-
-    // A failed keepalive is non-fatal: capture still works whenever other
-    // clients render audio (the pre-keepalive behavior).
-    #[cfg(windows)]
-    let keepalive = build_silence_keepalive(&output_device);
-
-    Ok(Capturer {
-        stream,
-        #[cfg(windows)]
-        keepalive,
-        config,
-        _output_device: output_device,
-        _host: host,
-        _supported_config: supported_config,
-    })
+    LoopbackDevice::open()?.capture(data_callback, error_callback)
 }
 
+pub struct LoopbackDevice {
+    host: cpal::Host,
+    output_device: cpal::Device,
+    supported_config: cpal::SupportedStreamConfig,
+}
+
+impl LoopbackDevice {
+    pub fn open() -> Result<Self, CapturerError> {
+        use cpal::traits::{DeviceTrait, HostTrait};
+
+        let host = cpal::default_host();
+        let output_device = host
+            .default_output_device()
+            .ok_or(CapturerError::NoDevice)?;
+        let supported_config = output_device
+            .default_output_config()
+            .map_err(|e| CapturerError::DefaultConfig(e.to_string()))?;
+
+        if supported_config.channels() == 0 || supported_config.sample_rate().0 == 0 {
+            return Err(CapturerError::DefaultConfig(
+                "Invalid output channel count or sample rate".into(),
+            ));
+        }
+        Ok(Self {
+            host,
+            output_device,
+            supported_config,
+        })
+    }
+
+    pub fn format(&self) -> &cpal::SupportedStreamConfig {
+        &self.supported_config
+    }
+
+    pub fn capture(
+        self,
+        mut data_callback: impl FnMut(&cpal::Data, &InputCallbackInfo, &StreamConfig) + Send + 'static,
+        error_callback: impl FnMut(StreamError) + Send + 'static,
+    ) -> Result<Capturer, CapturerError> {
+        use cpal::traits::DeviceTrait;
+        let Self {
+            host,
+            output_device,
+            supported_config,
+        } = self;
+        let buffer_size = safe_buffer_size(
+            supported_config.buffer_size(),
+            supported_config.sample_rate().0,
+            cfg!(windows),
+        );
+
+        let mut config: StreamConfig = supported_config.clone().into();
+        config.buffer_size = buffer_size;
+
+        let stream = output_device
+            .build_input_stream_raw(
+                &config,
+                supported_config.sample_format(),
+                {
+                    let config = config.clone();
+                    move |data, info: &InputCallbackInfo| data_callback(data, info, &config)
+                },
+                error_callback,
+                None,
+            )
+            .map_err(|e| {
+                CapturerError::BuildStream(format!(
+                    "{e} ({} Hz, {} ch, {:?}, {:?})",
+                    config.sample_rate.0,
+                    config.channels,
+                    supported_config.sample_format(),
+                    config.buffer_size
+                ))
+            })?;
+
+        // A failed keepalive is non-fatal: capture still works whenever other
+        // clients render audio (the pre-keepalive behavior).
+        #[cfg(windows)]
+        let keepalive = build_silence_keepalive(&output_device, &supported_config);
+
+        Ok(Capturer {
+            stream,
+            #[cfg(windows)]
+            keepalive,
+            config,
+            _output_device: output_device,
+            _host: host,
+            _supported_config: supported_config,
+        })
+    }
+}
 unsafe impl Send for Capturer {}
 
 pub struct Capturer {
@@ -165,5 +226,64 @@ impl Capturer {
         {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn default_endpoint_opens_without_format_substitution() {
+        let endpoint = match LoopbackDevice::open() {
+            Ok(device) => device,
+            Err(CapturerError::NoDevice)
+                if std::env::var_os("CAP_REQUIRE_AUDIO_ENDPOINT").is_none() =>
+            {
+                return;
+            }
+            Err(error) => panic!("Failed to query output endpoint: {error}"),
+        };
+        let expected = endpoint.format().clone();
+        let capturer = endpoint
+            .capture(|_, _, _| {}, |_| {})
+            .expect("default mix must open for loopback");
+        assert_eq!(capturer.config().channels, expected.channels());
+        assert_eq!(capturer.config().sample_rate, expected.sample_rate());
+        assert!(matches!(capturer.config().buffer_size, BufferSize::Default));
+        assert!(capturer.has_silence_keepalive());
+    }
+
+    #[test]
+    fn loopback_uses_engine_period_and_bad_limits_do_not_panic() {
+        for rate in [44100, 48000, 96000, 192000] {
+            let limits = SupportedBufferSize::Range {
+                min: 0,
+                max: u32::MAX,
+            };
+            assert!(matches!(
+                safe_buffer_size(&limits, rate, true),
+                BufferSize::Default
+            ));
+        }
+        assert!(matches!(
+            safe_buffer_size(
+                &SupportedBufferSize::Range { min: 512, max: 128 },
+                48000,
+                false
+            ),
+            BufferSize::Default
+        ));
+        assert!(matches!(
+            safe_buffer_size(
+                &SupportedBufferSize::Range {
+                    min: 128,
+                    max: 1024
+                },
+                48000,
+                false
+            ),
+            BufferSize::Fixed(1024)
+        ));
     }
 }

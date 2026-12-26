@@ -1701,7 +1701,7 @@ fn desired_buffer_size_frames(
         cpal::SupportedBufferSize::Range { min, max } => {
             let sample_rate = config.sample_rate().0;
 
-            if sample_rate == 0 || *max == 0 {
+            if sample_rate == 0 || *max == 0 || min > max {
                 return None;
             }
 
@@ -3942,6 +3942,22 @@ mod tests {
             estimate_rate(48_000, 480, Duration::from_millis(10)),
             Some(48_000)
         );
+    }
+
+    #[test]
+    fn invalid_microphone_limits_use_backend_period() {
+        let config = SupportedStreamConfig::new(
+            2,
+            cpal::SampleRate(48000),
+            cpal::SupportedBufferSize::Range {
+                min: 1024,
+                max: 128,
+            },
+            SampleFormat::F32,
+        );
+        let (stream, frames) = stream_config_with_latency(&config, None);
+        assert!(matches!(stream.buffer_size, BufferSize::Default));
+        assert_eq!(frames, None);
     }
 
     #[test]
